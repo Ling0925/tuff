@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PublicBoardPassword, PublicBoardShared } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
 import { BOARD_SHARING as W } from '../words/publicBoard.js'
-import { Line, Row } from './FeedbackSettings.jsx'
+import { Between, Label, Line, Row } from './FeedbackSettings.jsx'
 import { Icon } from './glyphs.jsx'
 import { Button, Panel, SectionHead, Switch as OnOff, SecretInput } from './kit.jsx'
 
@@ -111,8 +111,9 @@ export function BoardSharing({
         </Row>
         {on && may && (
           <>
+            <Between />
             <Row>
-              <span className="w-20 shrink-0 text-base text-ink">{W.link}</span>
+              <Label>{W.link}</Label>
               {/* Its row is drawn on the press; the address fills it when the server has made it. */}
               <span data-testid="board-sharing-link" className="min-w-px flex-1 truncate text-base text-ink-2">
                 {href ? `${location.host}${href}` : ''}
@@ -154,6 +155,7 @@ export function BoardSharing({
                 {W.open}
               </a>
             </Row>
+            <Between />
             {editing ? (
               <Row>
                 <form
@@ -163,7 +165,7 @@ export function BoardSharing({
                     void keep(draft)
                   }}
                 >
-                  <span className="w-20 shrink-0 text-base text-ink">{W.password}</span>
+                  <Label>{W.password}</Label>
                   <SecretInput
                     data-testid="board-sharing-password"
                     aria-label={W.newPassword}
@@ -199,7 +201,8 @@ export function BoardSharing({
               </Row>
             ) : (
               <Row>
-                <Line title={W.password} hint={password ? W.hasPassword : W.noPassword} />
+                <Label>{W.password}</Label>
+                <span className="min-w-px flex-1 truncate text-base text-ink-2">{password ? W.hasPassword : W.noPassword}</span>
                 {password ? (
                   <>
                     <Button type="button" data-testid="board-sharing-change" onClick={() => setEditing(true)}>
