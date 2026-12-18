@@ -95,6 +95,18 @@ export const Action = z.enum([
    * through a tool is an agent lifting its own ceiling.
    */
   'project.budget',
+  /*
+   * A project's board put on the web by its link, and its password set,
+   * changed or removed — whoever runs it and the owner, in person: never a
+   * token, an agent or a tool acting as somebody. What an agent read in a
+   * task is not a reason to publish.
+   */
+  'project.share',
+  /*
+   * And taken off the web — the same people, and a token may: taking
+   * something off is always safe, as a document's link is.
+   */
+  'project.unshare',
   // Content
   'content.create',
   'content.edit.own',
@@ -581,7 +593,16 @@ export const RIGHTS_OF_ITS_MAKER: readonly Right[] = Right.options
 export const rightsOfItsMaker = (role: string): Right[] => [...(role === 'owner' ? RIGHTS_ON_JOINING : RIGHTS_OF_ITS_MAKER)]
 
 /** What `manage` carries, because those powers are about the project itself. */
-const MANAGING: readonly Action[] = ['project.archive', 'project.member.remove', 'project.tools', 'project.budget', 'time.any', 'feedback.manage']
+const MANAGING: readonly Action[] = [
+  'project.archive',
+  'project.member.remove',
+  'project.tools',
+  'project.budget',
+  'time.any',
+  'feedback.manage',
+  'project.share',
+  'project.unshare',
+]
 
 /**
  * The actions a named right grants, and which right grants each.
@@ -836,6 +857,8 @@ export const NEVER_VIA_MCP: readonly Action[] = [
   /* A ceiling on what agents spend is lifted by a person, at the screen —
      "raise the AI budget" is a sentence anybody can write in a task. */
   'project.budget',
+  /* A board put on the web: a person's press. */
+  'project.share',
   // Who an agent is and whether it goes on: a person's, at the screen.
   'agent.manage',
   'agent.remove',
@@ -931,7 +954,7 @@ const has = (input: PermissionInput, right: Right): boolean =>
  */
 const NEVER_AN_AGENT: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.export',
-  'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget',
+  'project.create', 'project.member.add', 'project.member.remove', 'project.leave', 'project.archive', 'project.tools', 'project.budget', 'project.share',
   'people.invite', 'people.role', 'members.read', 'reports.read', 'agent.connect', 'agent.manage', 'agent.remove', 'agent.work.read', 'token.issue.own',
   'channel.create', 'channel.create.workspace', 'channel.delete', 'task.delete', 'file.delete', 'event.delete', 'file.share', 'file.editors', 'post.publish', 'time.any', 'feedback.manage',
   'instance', 'task.remind', 'message.remind', 'post.remind', 'post.seen', 'file.seen', 'message.schedule', 'task.schedule', 'hook.manage', 'question.answer', 'workspace.leave', 'channel.leave', 'list.agent',
@@ -1035,6 +1058,9 @@ export const NEVER_UNPROVED: readonly Action[] = [
   'workspace.create', 'workspace.enter', 'workspace.confirm', 'workspace.billing', 'workspace.transfer', 'workspace.delete',
   'workspace.domain', 'workspace.export', 'people.invite', 'people.role', 'token.issue.own', 'token.revoke.any', 'audit.read',
   'agent.connect', 'agent.manage', 'agent.remove', 'feedback.manage', 'operator', 'instance', 'hook.manage',
+  /* A board put on the web, which would go on showing the work after the
+     real owner proved the address. */
+  'project.share',
   /* A link that reads the account's work, which the real owner would
      inherit with whoever made it still reading. */
   'calendar.feed',
@@ -1157,6 +1183,9 @@ export function can(action: Action, input: PermissionInput): boolean {
   if (action === 'task.vote' && input.viaTool === true) return false
   /* Nor a calendar link: a person's credential. */
   if (action === 'calendar.feed' && input.viaTool === true) return false
+  /* Nor a board put on the web: GitHub, an import or a hook acting as
+     somebody is not their press. */
+  if (action === 'project.share' && input.viaTool === true) return false
   /* Only an agent asks with choices. */
   if (action === 'question.ask' && input.agent !== true) return false
   /*

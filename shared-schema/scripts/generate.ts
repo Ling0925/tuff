@@ -167,6 +167,12 @@ const RESPONSES: Record<string, z.ZodType> = {
   // A workspace's own name and mark.
   Brand: S.Brand,
   PublicDocument: S.PublicDocument,
+  // A project's board on the web.
+  PublicBoard: S.PublicBoard,
+  PublicBoardPage: S.PublicBoardPage,
+  PublicBoardTask: S.PublicBoardTask,
+  PublicBoardShared: S.PublicBoardShared,
+  PublicBoardPassword: S.PublicBoardPassword,
   RoomHook: S.RoomHook,
   RoomHookList: S.RoomHookList,
   RoomHooks: S.RoomHooks,

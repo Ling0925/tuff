@@ -71,6 +71,12 @@ export const AUDIT = say('audit', 'AUDIT', {
   webhookChanged: (who: string, host: string) => `${who} changed a webhook to ${host}`,
   calendarLinkOn: (who: string) => `${who} turned on a calendar link`,
   calendarLinkOff: (who: string) => `${who} turned off a calendar link`,
+  /* A project's board on the web by its link. */
+  boardShared: (who: string, project: string) => `${who} shared the board of ${project} to the web`,
+  boardUnshared: (who: string, project: string) => `${who} stopped sharing the board of ${project}`,
+  boardPasswordSet: (who: string, project: string) => `${who} set a password on the shared board of ${project}`,
+  boardPasswordChanged: (who: string, project: string) => `${who} changed the password of the shared board of ${project}`,
+  boardPasswordRemoved: (who: string, project: string) => `${who} removed the password from the shared board of ${project}`,
   anAgent: 'an agent',
   someone: 'someone',
   aProject: 'a project',

@@ -284,6 +284,14 @@ export const ProjectInList = Project.partial({
   agent_skills: z
     .array(z.object({ id: Uuid, number: z.number().int().nullable(), name: z.string(), about: z.string().nullable() }))
     .optional(),
+  /** Its board on the web by link, or null when it is not.
+      `token` only to whoever may take it off the web (`project.unshare`),
+      null to everybody else; `password` whether one is asked. Absent from a
+      server before migration 508. */
+  public_board: z
+    .object({ token: z.string().nullable(), password: z.boolean() })
+    .nullable()
+    .optional(),
 })
 
 /**
@@ -3500,7 +3508,8 @@ export const AUDIT_TYPES = {
     'project.member.add', 'project.member.remove', 'project.leave',
   ],
   rights: ['people.rights', 'project.member.rights', 'ownership_transferred'],
-  settings: ['workspace.settings'],
+  /* And a board put on the web, taken off, or its password. */
+  settings: ['workspace.settings', 'project.public.on', 'project.public.off', 'project.public.password'],
   deletions: ['project.delete', 'project.restore', 'project.purged', 'workspace.delete', 'workspace.restore'],
   integrations: [
     'slack.connect', 'slack.disconnect', 'github.install', 'github.remove',
@@ -4057,6 +4066,68 @@ export const PublicDocument = z.object({
   brand: Brand.nullable().optional(),
 })
 export type PublicDocument = z.infer<typeof PublicDocument>
+
+/**
+ * A project's board on the web, read with no session —
+ * `GET /api/public/boards/:token`. A card
+ * is what the board draws and nothing that belongs to the people around
+ * it: no comments, votes, time or anybody's email.
+ */
+export const PublicBoardPerson = z.object({ id: Uuid, name: z.string(), avatar_url: SignedLink.nullable() })
+export const PublicBoardLabel = z.object({ id: Uuid, name: z.string(), color: z.string().nullable() })
+export const PublicBoardCard = z.object({
+  number: z.number().int(),
+  title: z.string(),
+  list_id: Uuid,
+  due_on: z.string().nullable(),
+  starts_on: z.string().nullable(),
+  completed_at: z.string().nullable(),
+  labels: z.array(PublicBoardLabel),
+  assignees: z.array(PublicBoardPerson),
+  /** How many steps it has, and how many of them are done. */
+  steps: z.number().int(),
+  steps_done: z.number().int(),
+})
+/** A column: a list, how many cards it holds, and where its next page starts. */
+export const PublicBoardList = z.object({
+  id: Uuid,
+  name: z.string(),
+  icon: z.string().nullable(),
+  color: z.string().nullable(),
+  finishes: z.boolean(),
+  total: z.number().int(),
+  next_cursor: z.string().nullable(),
+})
+export const PublicBoard = z.object({
+  name: z.string(),
+  lists: z.array(PublicBoardList),
+  /** The first page of every column, in the board's order. */
+  tasks: z.array(PublicBoardCard),
+  /** The workspace's brand where its plan wears one, else null. */
+  brand: Brand.nullable(),
+})
+/** One column's next page — `?list=<id>&cursor=`. */
+export const PublicBoardPage = z.object({ tasks: z.array(PublicBoardCard), next_cursor: z.string().nullable() })
+/** A card's window: the card, its description for strangers, its steps, and a link for each picture it names. */
+export const PublicBoardTask = z.object({
+  task: PublicBoardCard.omit({ steps: true, steps_done: true }).extend({
+    body: z.record(z.string(), z.unknown()).nullable(),
+    list_name: z.string(),
+    steps: z.array(z.object({ title: z.string(), done: z.boolean() })),
+  }),
+  pictures: z.record(z.string(), z.object({ url: SignedLink, display_url: SignedLink.nullable() })),
+})
+/** `PUT /api/projects/:id/public` and `…/public/password`. */
+export const PublicBoardShared = z.object({ token: z.string().nullable() })
+export const PublicBoardPassword = z.object({ password: z.boolean() })
+export type PublicBoardPerson = z.infer<typeof PublicBoardPerson>
+export type PublicBoardCard = z.infer<typeof PublicBoardCard>
+export type PublicBoardList = z.infer<typeof PublicBoardList>
+export type PublicBoard = z.infer<typeof PublicBoard>
+export type PublicBoardPage = z.infer<typeof PublicBoardPage>
+export type PublicBoardTask = z.infer<typeof PublicBoardTask>
+export type PublicBoardShared = z.infer<typeof PublicBoardShared>
+export type PublicBoardPassword = z.infer<typeof PublicBoardPassword>
 
 /**
  * A room's incoming webhook, as its settings list it — never its secret,

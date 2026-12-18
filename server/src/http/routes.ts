@@ -41,6 +41,7 @@ import {
 } from '../auth/flows.js'
 import { invites, publicInvites } from './invites.js'
 import { publicDocs } from './publicDocs.js'
+import { boardSharing, publicBoards } from './publicBoard.js'
 import { calendarFeed, calendarFeedPublic } from './calendarFeed.js'
 import { calendarLinksEnded, calendarLinksOf } from '../calendarNotice.js'
 import { access, bindBrowser, origin, sendAlreadyHere, sendChoosePassword } from './access.js'
@@ -179,7 +180,8 @@ export function loggedPath(path: string): string {
   return path
     .replace(/^\/b\/[^/]+/, '/b/…')
     .replace(/^\/hooks\/(rooms|tasks)\/.*/, '/hooks/$1/…')
-    .replace(/^\/api\/public\/(calendar|docs)\/.*/, '/api/public/$1/…')
+    .replace(/^\/api\/public\/(calendar|docs|boards)\/.*/, '/api/public/$1/…')
+    .replace(/^\/s\/[^/]+/, '/s/…')
     .replace(/^\/(api|auth)\/invite\/[^/]+/, '/$1/invite/…')
     .replace(/^\/api\/f\/([^/]+)\/confirm\/.*/, '/api/f/$1/confirm/…')
 }
@@ -230,6 +232,8 @@ app.use('*', async (c, next) => {
   if (path === '/signin' || path === '/setup' || path.startsWith('/auth/')) c.header('referrer-policy', 'no-referrer')
   /* An invitation's page, whose address is its token. */
   if (path.startsWith('/invite/')) c.header('referrer-policy', 'no-referrer')
+  /* And a board shared to the web, whose address is its token. */
+  if (path.startsWith('/s/') || path.startsWith('/api/public/boards/')) c.header('referrer-policy', 'no-referrer')
   /* (The edition's own such addresses are said by the edition, just
      below: `edition.headers`.) */
   /* And a feedback page's confirmation, whose address carries the link's
@@ -696,6 +700,8 @@ app.route('/', slackReturns)
  * property the whole thing was for.
  */
 app.route('/api/public', publicDocs)
+/* A project's board shared to the web, read by its token. */
+app.route('/api/public', publicBoards)
 /* A person's calendar by its secret link, read as them. */
 app.route('/api/public', calendarFeedPublic)
 /* What the edition answers before anybody signs in, if anything.
@@ -1411,6 +1417,7 @@ app.route('/api', workspaces)
 app.route('/api', projects)
 /* A project's home, in one read. */
 app.route('/api', home)
+app.route('/api', boardSharing)
 app.route('/api', people)
 app.route('/api', tokens)
 /* And the person's own calendar link. */

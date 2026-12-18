@@ -640,6 +640,20 @@ test('a board’s link may make and change tasks and nothing else', () => {
   }
 })
 
+test('a board is put on the web by whoever runs the project, in person; a token may only take it off', () => {
+  for (const action of ['project.share', 'project.unshare'] as const) {
+    assert.equal(can(action, base('owner')), true, action)
+    assert.equal(can(action, base('member', { rights: ['manage'], inProject: true })), true, action)
+    assert.equal(can(action, base('member', { rights: ['task.create', 'task.delete', 'edit.any'], inProject: true })), false, action)
+  }
+  assert.equal(can('project.share', base('owner', { viaMcp: true })), false)
+  assert.equal(can('project.share', base('owner', { viaTool: true })), false)
+  assert.equal(can('project.share', base('member', { rights: ['manage'], inProject: true, agent: true })), false)
+  assert.equal(can('project.share', base('owner', { unproved: true })), false)
+  assert.equal(can('project.unshare', base('owner', { viaMcp: true })), true)
+  assert.equal(can('project.unshare', base('owner', { viaMcp: true, readOnly: true })), false)
+})
+
 test('a feedback page is set up by whoever runs the project, on a paid plan, by a person', () => {
   assert.equal(can('feedback.manage', base('owner', { plan: 'team' })), true)
   assert.equal(can('feedback.manage', base('member', { plan: 'team', rights: ['manage'], inProject: true })), true)

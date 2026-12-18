@@ -609,6 +609,21 @@ data class Contract (
     @SerialName("Providers")
     val providers: Providers? = null,
 
+    @SerialName("PublicBoard")
+    val publicBoard: PublicBoardClass? = null,
+
+    @SerialName("PublicBoardPage")
+    val publicBoardPage: PublicBoardPage? = null,
+
+    @SerialName("PublicBoardPassword")
+    val publicBoardPassword: PublicBoardPassword? = null,
+
+    @SerialName("PublicBoardShared")
+    val publicBoardShared: PublicBoardShared? = null,
+
+    @SerialName("PublicBoardTask")
+    val publicBoardTask: PublicBoardTaskClass? = null,
+
     @SerialName("PublicDocument")
     val publicDocument: PublicDocument? = null,
 
@@ -838,7 +853,7 @@ data class Contract (
     val spendOnTask: SpendOnTask? = null,
 
     @SerialName("Step")
-    val step: Step? = null,
+    val step: StepElement? = null,
 
     @SerialName("StepChanged")
     val stepChanged: StepChanged? = null,
@@ -5380,6 +5395,10 @@ data class ProjectInList (
     val markTint: Long? = null,
 
     val name: String,
+
+    @SerialName("public_board")
+    val publicBoard: PublicBoard? = null,
+
     val sample: Boolean,
 
     @SerialName("several_assignees")
@@ -5417,6 +5436,12 @@ data class ProjectInListForAgents (
     val id: String,
     val name: String,
     val number: Long? = null
+)
+
+@Serializable
+data class PublicBoard (
+    val password: Boolean,
+    val token: String? = null
 )
 
 @Serializable
@@ -5501,18 +5526,210 @@ data class Providers (
 )
 
 @Serializable
+data class PublicBoardClass (
+    val brand: Brand? = null,
+    val lists: List<ListElement>,
+    val name: String,
+    val tasks: List<PublicBoardTask>
+)
+
+@Serializable
+data class ListElement (
+    val color: String? = null,
+    val finishes: Boolean,
+    val icon: String? = null,
+    val id: String,
+    val name: String,
+
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val total: Long
+)
+
+@Serializable
+data class PublicBoardTask (
+    val assignees: List<PurpleAssignee>,
+
+    @SerialName("completed_at")
+    val completedAt: String? = null,
+
+    @SerialName("due_on")
+    val dueOn: String? = null,
+
+    val labels: List<PurpleLabel>,
+
+    @SerialName("list_id")
+    val listID: String,
+
+    val number: Long,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    val steps: Long,
+
+    @SerialName("steps_done")
+    val stepsDone: Long,
+
+    val title: String
+)
+
+@Serializable
+data class PurpleAssignee (
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class PurpleLabel (
+    val color: String? = null,
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class PublicBoardPage (
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+
+    val tasks: List<PublicBoardPageTask>
+)
+
+@Serializable
+data class PublicBoardPageTask (
+    val assignees: List<FluffyAssignee>,
+
+    @SerialName("completed_at")
+    val completedAt: String? = null,
+
+    @SerialName("due_on")
+    val dueOn: String? = null,
+
+    val labels: List<FluffyLabel>,
+
+    @SerialName("list_id")
+    val listID: String,
+
+    val number: Long,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    val steps: Long,
+
+    @SerialName("steps_done")
+    val stepsDone: Long,
+
+    val title: String
+)
+
+@Serializable
+data class FluffyAssignee (
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class FluffyLabel (
+    val color: String? = null,
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class PublicBoardPassword (
+    val password: Boolean
+)
+
+@Serializable
+data class PublicBoardShared (
+    val token: String? = null
+)
+
+@Serializable
+data class PublicBoardTaskClass (
+    val pictures: Map<String, PublicBoardTaskPicture>,
+    val task: PublicBoardTaskTask
+)
+
+@Serializable
+data class PublicBoardTaskPicture (
+    @SerialName("display_url")
+    val displayURL: String? = null,
+
+    val url: String
+)
+
+@Serializable
+data class PublicBoardTaskTask (
+    val assignees: List<TentacledAssignee>,
+    val body: JsonObject? = null,
+
+    @SerialName("completed_at")
+    val completedAt: String? = null,
+
+    @SerialName("due_on")
+    val dueOn: String? = null,
+
+    val labels: List<TentacledLabel>,
+
+    @SerialName("list_id")
+    val listID: String,
+
+    @SerialName("list_name")
+    val listName: String,
+
+    val number: Long,
+
+    @SerialName("starts_on")
+    val startsOn: String? = null,
+
+    val steps: List<Step>,
+    val title: String
+)
+
+@Serializable
+data class TentacledAssignee (
+    @SerialName("avatar_url")
+    val avatarURL: String? = null,
+
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class TentacledLabel (
+    val color: String? = null,
+    val id: String,
+    val name: String
+)
+
+@Serializable
+data class Step (
+    val done: Boolean,
+    val title: String
+)
+
+@Serializable
 data class PublicDocument (
     val body: JsonObject? = null,
     val brand: Brand? = null,
     val name: String,
-    val pictures: Map<String, Picture>,
+    val pictures: Map<String, PublicDocumentPicture>,
 
     @SerialName("updated_at")
     val updatedAt: String
 )
 
 @Serializable
-data class Picture (
+data class PublicDocumentPicture (
     @SerialName("display_url")
     val displayURL: String? = null,
 
@@ -6731,7 +6948,7 @@ data class SpendOnTask (
 )
 
 @Serializable
-data class Step (
+data class StepElement (
     @SerialName("assignee_id")
     val assigneeID: String? = null,
 
@@ -7004,7 +7221,7 @@ data class TaskCardFace (
     @SerialName("assignee_name")
     val assigneeName: String? = null,
 
-    val assignees: List<Assignee>,
+    val assignees: List<TaskCardFaceAssignee>,
 
     @SerialName("completed_at")
     val completedAt: String? = null,
@@ -7022,7 +7239,7 @@ data class TaskCardFace (
     val dueOn: String? = null,
 
     val id: String,
-    val labels: List<Label>,
+    val labels: List<TaskCardFaceLabel>,
 
     @SerialName("list_color")
     val listColor: String? = null,
@@ -7053,7 +7270,7 @@ data class TaskCardFace (
 )
 
 @Serializable
-data class Assignee (
+data class TaskCardFaceAssignee (
     @SerialName("avatar_url")
     val avatarURL: String? = null,
 
@@ -7062,7 +7279,7 @@ data class Assignee (
 )
 
 @Serializable
-data class Label (
+data class TaskCardFaceLabel (
     val color: String? = null,
     val id: String,
     val name: String
@@ -7505,7 +7722,7 @@ data class TaskRead (
     val runs: List<RunRow>? = null,
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,
-    val steps: List<Step>? = null,
+    val steps: List<StepElement>? = null,
     val stopped: StoppedHere? = null,
     val stops: List<AgentStopOnTask>? = null,
     val task: TaskInDetail,

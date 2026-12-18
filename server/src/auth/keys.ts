@@ -37,6 +37,8 @@ export type Purpose =
   | 'host-handoff'
   /* A link to a workspace's whole archive, for its one person. */
   | 'export-link'
+  /* A browser let past a shared board's password. */
+  | 'board-grant'
 
 const made = new Map<Purpose, Buffer>()
 

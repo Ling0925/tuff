@@ -122,6 +122,15 @@ export function sentence(e: AuditEvent): string {
       const s = switched(e.meta)
       return s && s !== 'many' ? W.switched(who, s.what, s.to) : W.settingsChanged(who)
     }
+    /* A project's board on the web by its link. */
+    case 'project.public.on':
+      return W.boardShared(who, project)
+    case 'project.public.off':
+      return W.boardUnshared(who, project)
+    case 'project.public.password': {
+      const to = said('password')
+      return (to === 'removed' ? W.boardPasswordRemoved : to === 'changed' ? W.boardPasswordChanged : W.boardPasswordSet)(who, project)
+    }
     case 'project.delete':
       return W.binned(who, project)
     case 'project.restore':

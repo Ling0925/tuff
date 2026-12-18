@@ -3,6 +3,7 @@ import { ProjectForge } from './Forge.jsx'
 import { WeekSettings } from './projectSettings/week.jsx'
 import { ProjectSlack } from './Slack.jsx'
 import { FeedbackSettings } from './FeedbackSettings.jsx'
+import { BoardSharing } from './BoardSharing.jsx'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { InviteDialog } from './InviteDialog.jsx'
 import { pictureFor } from '../data/picture.js'
@@ -120,6 +121,8 @@ export function ProjectSettings({
     home?: boolean | undefined
     week_starts?: number | undefined
     weekend?: number[] | undefined
+    /** Its board on the web. */
+    public_board?: { token: string | null; password: boolean } | null | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -631,6 +634,17 @@ export function ProjectSettings({
               void loadLists().then(() => setTriageBeat((n) => n + 1))
               void onChanged()
             }}
+          />
+        )}
+
+        {/* Its board on the web by its link, read-only. */}
+        {tools.includes('tasks') && (
+          <BoardSharing
+            projectId={project.id}
+            read={project.public_board}
+            may={runsIt}
+            archived={Boolean(project.archived_at)}
+            onChanged={onChanged}
           />
         )}
 

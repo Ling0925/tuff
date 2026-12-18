@@ -723,7 +723,9 @@ async function write(job: Job, zip: ZipWriter): Promise<{ counts: Record<string,
   await counted('feedback_pages', (tx) => tx`select count(*)::int as n from feedback_page where workspace_id = ${ws}`)
   await counted(
     'public_links',
-    (tx) => tx`select count(*)::int as n from file where workspace_id = ${ws} and public_token is not null and deleted_at is null`,
+    /* A document's link and a board's. */
+    (tx) => tx`select ((select count(*) from file where workspace_id = ${ws} and public_token is not null and deleted_at is null)
+                     + (select count(*) from public_board where workspace_id = ${ws}))::int as n`,
   )
   await counted('time_entries', (tx) => tx`select count(*)::int as n from time_entry where workspace_id = ${ws}`)
 

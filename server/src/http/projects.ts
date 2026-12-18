@@ -16,6 +16,7 @@ import {
 import { withActor, type Tx } from '../db.js'
 import { allow, allowedActions, allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
+import { boardSaid } from './publicBoard.js'
 import { LINES, doer, notify } from '../notify.js'
 import { subscribe } from './objects.js'
 import { faced, linkFor, put } from '../storage.js'
@@ -77,11 +78,24 @@ projects.get('/projects', async (c) => {
     ctx.actorId,
     ctx.workspaceId,
     (tx) =>
-      tx<{ id: string; name: string; created_at: string; icon_key: string | null; cursor_at: string }[]>`
+      tx<
+        {
+          id: string
+          name: string
+          created_at: string
+          icon_key: string | null
+          cursor_at: string
+          public_token: string | null
+          public_password_at: Date | null
+        }[]
+      >`
       select p.id, p.slug, p.key, p.name, p.description, p.tools, p.calendar, p.tool_order, p.home, p.archived_at, p.sample,
              p.several_assignees, p.week_starts, p.weekend, p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
-             to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
+             to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
+             /* Its board on the web, if it is. */
+             pb.token as public_token, pb.password_at as public_password_at
       from project p
+      left join public_board pb on pb.project_id = p.id
       /* Where this person keeps it in their own sidebar, if they have ever
          said -- docs/specs/sidebar-order.md. Left joined because most people
          never drag anything, and an order nobody set is still an order.
@@ -113,8 +127,9 @@ projects.get('/projects', async (c) => {
      * by guessing. An hour is long enough that a page open all morning keeps
      * its pictures and short enough that a link out of a screenshot expires.
      */
-    projects: rows.map(({ cursor_at: _, ...p }) => ({
+    projects: rows.map(({ cursor_at: _, public_token, public_password_at, ...p }) => ({
       ...p,
+      public_board: boardSaid(ctx, p.id, { public_token, public_password_at }),
       icon_url: p.icon_key ? linkFor(p.icon_key) : null,
       /*
        * What this person may do in it, with the row rather than per screen.
@@ -704,13 +719,18 @@ projects.get('/projects/:id', async (c) => {
              (select json_build_object('id', d.id, 'number', d.number, 'name', d.name) from agent_docs(project.id) d
               where d.main) as for_agents,
              coalesce((select json_agg(json_build_object('id', d.id, 'number', d.number, 'name', d.name, 'about', d.about))
-                       from agent_docs(project.id) d where not d.main), '[]') as agent_skills
+                       from agent_docs(project.id) d where not d.main), '[]') as agent_skills,
+             /* Its board on the web, if it is. */
+             (select pb.token from public_board pb where pb.project_id = project.id) as public_token,
+             (select pb.password_at from public_board pb where pb.project_id = project.id) as public_password_at
       from project where id = ${id} and deleted_at is null`
     return p
   })
   if (!row) return c.json(missing, 404)
+  const { public_token, public_password_at, ...rest } = row
   return c.json({
-    ...row,
+    ...rest,
+    public_board: boardSaid(ctx, id, { public_token, public_password_at }),
     can: allowedActions(ctx, { inProject: true, isAuthor: true, rights: ctx.rights[id] ?? [], joined: ctx.rights[id] !== undefined }),
   })
 })

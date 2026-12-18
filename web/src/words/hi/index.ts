@@ -62,6 +62,7 @@ import * as print from './print.js'
 import * as project from './project.js'
 import * as projectSettings from './projectSettings.js'
 import * as projects from './projects.js'
+import * as publicBoard from './publicBoard.js'
 import * as publicDoc from './publicDoc.js'
 import * as push from './push.js'
 import * as pushOffer from './pushOffer.js'
@@ -160,6 +161,7 @@ const words: Dictionary = {
   project,
   projectSettings,
   projects,
+  publicBoard,
   publicDoc,
   push,
   pushOffer,

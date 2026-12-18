@@ -66,6 +66,8 @@ export const site = [
   '/verify/eml_*',
   '/verify/apv_*',
   '/d/*',
+  /* A project's board shared to the web. */
+  '/s/*',
   '/b/*',
   '/f/*',
   '/agent-board',

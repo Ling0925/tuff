@@ -66,6 +66,12 @@ anybody who may otherwise assign; one that takes it from its connector
 (`connector`) only from whoever connected it, their own token, another
 agent they connected, or itself. Not the owner's otherwise — an owner
 giving work to somebody's personal agent is the case it is for.
+`project.share` is putting a project's board on the web by its link and
+setting, changing or removing its password, and `project.unshare` is
+taking it off: whoever runs the project (`manage`) and the owner; the
+first in person only — never a token, an agent, an unproved address or a
+tool acting as somebody (`viaTool`) — and the second through a token too
+("A board by its link" below).
 `file.for_agents` is marking a written document for agents — the
 project's instructions when it is the first, a skill otherwise — or taking
 the mark off: whoever may change the
@@ -492,8 +498,8 @@ client never decides it from a plan's name; on your own server it is
 always null. It is answered only while the page is one: a feedback page
 that is not `available`, and an invitation whose `state` is not `open`,
 answer `brand: null`. A request finds it through the secret that opens the
-page — `public_document_brand(token)`, `invite_brand(token_hash)`,
-`feedback_page_brand(slug)` — or reads its own workspace under the
+page — `public_document_brand(token)`, `public_board_brand(token)`,
+`invite_brand(token_hash)`, `feedback_page_brand(slug)` — or reads its own workspace under the
 policies; `workspace_brand(id)` is the worker's alone (migrations 323,
 324).
 
@@ -1829,6 +1835,37 @@ back to the hash.
 The order a client draws them in is **picture, then chosen, then hashed** —
 so dropping the picture reveals the chosen mark underneath rather than
 resetting it.
+
+### A board by its link
+
+the public board spec (migration 508). A project's task board put on
+the web, read-only, for anybody holding its link, with an optional
+password. One row of `public_board` per shared project — `project_id`,
+`workspace_id`, `token` (24 characters, 18 random bytes as base64url),
+`password_hash` (scrypt, as an account's; the application role cannot
+select it), `password_at`, `created_at`; both keys cascade. Every project
+read (`GET /api/projects`, `GET /api/projects/:id`) carries
+`public_board`: null when it is not shared, else `{ token, password }` —
+`token` only to whoever may take it off (`project.unshare`), null to
+everybody else; `password` whether one is asked.
+
+| Method | Path | |
+| --- | --- | --- |
+| PUT | `/api/projects/:id/public` | `{ public: true \| false }` → `{ token }` or `{ token: null }`. On: `project.share` (`403`; never a token); a second press answers the same token; `409 archived` for an archived project and `409 no_tasks` for one without its Tasks tool. Off: `project.unshare` (a token may), and the row goes — token and password — so the old link is dead for good and on again is a new one. `404` for a project not in sight. Logs `project.public.on` / `project.public.off` |
+| PUT | `/api/projects/:id/public/password` | `project.share`; `{ password: string \| null }` — 4 to 200 characters (`400`), or null to remove it → `{ password: boolean }`; `409 not_shared` while it is off. A new password, the same words included, ends every grant made under the old one. Logs `project.public.password` with `meta.password` `set`, `changed` or `removed` — never the password; nothing when there was none to remove |
+| GET | `/api/public/boards/:token` | **no session**; `PublicBoard`: `{ name, lists: [{ id, name, icon, color, finishes, total, next_cursor }], tasks, brand }` — every standing list but Triage in the board's order, each list's first fifty cards (not steps, not templates, not deleted), in `sort_key\|id` order; a card is `{ number, title, list_id, due_on, starts_on, completed_at, labels: [{ id, name, color }], assignees: [{ id, name, avatar_url }], steps, steps_done }`. `?list=<id>&cursor=<sort_key\|id>` → `PublicBoardPage` `{ tasks, next_cursor }`, one list's next fifty (`400` for a malformed list or cursor). `401 password_required` when a password is set and the request carries no grant for it — saying nothing of the project; `404 not_found` for a token nobody made or turned off, a project in the bin, archived or without its Tasks, or a deleted workspace. `brand` as a public document's |
+| POST | `/api/public/boards/:token/unlock` | **no session**; `Content-Type: application/json` and this site's `Origin` (`403 from_page`). `{ password }` → `204` with `Set-Cookie: tuff_board=<expiry>.<hmac>; Path=/api/public/boards/<token>; Max-Age=604800; HttpOnly; Secure; SameSite=Lax` — an HMAC under its own key (`board-grant`) over the token, the expiry and the stored hash; `204` and nothing set when there is no password; `403 wrong_password`; `429 rate_limited` past ten wrong from one address or fifty from everywhere on one link in fifteen minutes (counted before checking, given back when right: `attempt`); `404 not_found` as above |
+| GET | `/api/public/boards/:token/tasks/:number` | **no session**; `PublicBoardTask`: `{ task: { number, title, list_id, list_name, due_on, starts_on, completed_at, labels, assignees, body, steps: [{ title, done }] }, pictures: { [fileId]: { url, display_url } } }` — a card on one of the board's lists, never a step, a template or a task in Triage (`404`); `body` as a public document's, for strangers (no threads, a task named in it as its title); `pictures` only the files its body names that are the project's own, standing, not sent in a room, the project's and not held by a document it does not have, each signed for an hour; `401` and `404` as above |
+
+Every answer under `/api/public/boards/` is `Cache-Control: private,
+no-store`, `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, and
+600 a minute from one address (`429`). The reads go through definer
+functions that start from the token and reach only the one project it
+opens — a shared, standing, unarchived project with `tasks` among its
+tools, in a standing workspace that is not a board's: `public_board_head`,
+`public_board_lists`, `public_board_tasks`, `public_board_task`,
+`public_board_task_files`, `public_board_brand`. None takes a project's or
+a workspace's id. The page is `/s/:token`.
 
 ## The five entities
 
@@ -5102,7 +5139,8 @@ connection. Migrations 164 and 165.
 whole workspace, for the owner: `security_event` and the workspace's own
 actions in `activity_event` (`people.remove`, `people.leave`, `people.rights`,
 `project.member.add|remove|rights`, `project.leave`, `workspace.settings`,
-`project.delete|restore`, `slack.connect|disconnect`,
+`project.delete|restore`, `project.public.on|off|password` — under
+`settings`, with `workspace.settings` (migration 508), `slack.connect|disconnect`,
 `github.install|remove`, `agent.connect|disconnect|reach`,
 `webhook.create|remove|update`, `import.start|stop|end`), read as one list by `audit_page`, a definer that
 answers only the owner of the session's workspace, bounded by it in the
