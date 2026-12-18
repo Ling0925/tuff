@@ -88,6 +88,8 @@ home.get('/projects/:id/home', async (c) => {
                        and t.completed_at is null and t.parent_id is null) as tasks
             from task_list l
             where l.project_id = ${projectId} and l.deleted_at is null
+              /* Where work waits: a list that finishes its tasks would count none open. */
+              and not l.finishes
             order by l.sort_key
             limit ${HOME.lists}`,
           next: await tx<

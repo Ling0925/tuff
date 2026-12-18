@@ -1760,7 +1760,8 @@ is on. `404` for a project the reader cannot see, or not an id. A part is
 - `faces` — up to six people who did something in the project in the last
   thirty days, the latest first, from its Activity: `[{ id, name,
   avatar_url }]`; empty unless the reader holds `activity.read`.
-- `tasks` — `{ lists, next }`: up to eight lists in their order, each
+- `tasks` — `{ lists, next }`: up to eight lists in their order, never one
+  that finishes its tasks, each
   `{ id, name, icon, color, finishes, tasks }` with how many open
   top-level tasks are in it, and the next five open top-level tasks, the soonest due first and then
   the newest undated: `{ id, number, title, list_id, due_on, assignee_ids }`.
