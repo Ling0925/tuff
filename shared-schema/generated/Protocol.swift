@@ -3620,7 +3620,7 @@ public enum API {
         public let available: Bool
         public let brand: Brand?
         public let intro: String?
-        public let mark: Mark
+        public let mark: FeedbackPublicMark
         public let movedTo: String?
         public let name, slug: String
         public let turnstileSiteKey: String?
@@ -3632,7 +3632,7 @@ public enum API {
             case turnstileSiteKey = "turnstile_site_key"
         }
 
-        public init(available: Bool, brand: Brand?, intro: String?, mark: Mark, movedTo: String?, name: String, slug: String, turnstileSiteKey: String?) {
+        public init(available: Bool, brand: Brand?, intro: String?, mark: FeedbackPublicMark, movedTo: String?, name: String, slug: String, turnstileSiteKey: String?) {
             self.available = available
             self.brand = brand
             self.intro = intro
@@ -3644,8 +3644,8 @@ public enum API {
         }
     }
 
-    // MARK: - Mark
-    public struct Mark: Codable, Sendable {
+    // MARK: - FeedbackPublicMark
+    public struct FeedbackPublicMark: Codable, Sendable {
         public let icon: String
         public let tint: Int
         public let url: String?
@@ -7612,17 +7612,19 @@ public enum API {
         public let key: String
         public let labels: [PublicBoardLabel]
         public let lists: [List]
+        public let mark: PublicBoardMark
         public let name: String
         public let people: [PublicBoardPerson]
         public let steps: [PublicBoardStep]
         public let tasks: [PublicBoardTask]
         public let week: Week
 
-        public init(brand: Brand?, key: String, labels: [PublicBoardLabel], lists: [List], name: String, people: [PublicBoardPerson], steps: [PublicBoardStep], tasks: [PublicBoardTask], week: Week) {
+        public init(brand: Brand?, key: String, labels: [PublicBoardLabel], lists: [List], mark: PublicBoardMark, name: String, people: [PublicBoardPerson], steps: [PublicBoardStep], tasks: [PublicBoardTask], week: Week) {
             self.brand = brand
             self.key = key
             self.labels = labels
             self.lists = lists
+            self.mark = mark
             self.name = name
             self.people = people
             self.steps = steps
@@ -7668,6 +7670,19 @@ public enum API {
             self.narrow = narrow
             self.nextCursor = nextCursor
             self.total = total
+        }
+    }
+
+    // MARK: - PublicBoardMark
+    public struct PublicBoardMark: Codable, Sendable {
+        public let icon: String
+        public let tint: Int
+        public let url: String?
+
+        public init(icon: String, tint: Int, url: String?) {
+            self.icon = icon
+            self.tint = tint
+            self.url = url
         }
     }
 
@@ -8073,6 +8088,7 @@ public enum API {
         public let listID: String
         public let listName: String
         public let number: Int
+        public let priority: Priority?
         public let startsOn: String?
         public let steps: [TaskStep]
         public let title: String
@@ -8084,12 +8100,12 @@ public enum API {
             case labels
             case listID = "list_id"
             case listName = "list_name"
-            case number
+            case number, priority
             case startsOn = "starts_on"
             case steps, title
         }
 
-        public init(assignees: [IndigoAssignee], body: [String: JSONAny]?, completedAt: String?, dueOn: String?, labels: [IndigoLabel], listID: String, listName: String, number: Int, startsOn: String?, steps: [TaskStep], title: String) {
+        public init(assignees: [IndigoAssignee], body: [String: JSONAny]?, completedAt: String?, dueOn: String?, labels: [IndigoLabel], listID: String, listName: String, number: Int, priority: Priority?, startsOn: String?, steps: [TaskStep], title: String) {
             self.assignees = assignees
             self.body = body
             self.completedAt = completedAt
@@ -8098,6 +8114,7 @@ public enum API {
             self.listID = listID
             self.listName = listName
             self.number = number
+            self.priority = priority
             self.startsOn = startsOn
             self.steps = steps
             self.title = title

@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Забагато спроб. Спробуйте пізніше.',
   couldntLoad: 'Не вдалося завантажити дошку. Спробуйте ще раз.',
   viewOnly: 'Лише перегляд',
-  dueLabel: 'Термін',
-  done: 'Виконано',
   steps: 'Кроки',
-  assignees: 'Виконавці',
-  labels: 'Мітки',
   close: 'Закрити',
   taskGone: 'Цього завдання більше немає на дошці.',
 }

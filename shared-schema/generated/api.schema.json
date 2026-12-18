@@ -9289,6 +9289,30 @@
             "weekend"
           ]
         },
+        "mark": {
+          "type": "object",
+          "properties": {
+            "icon": {
+              "type": "string"
+            },
+            "tint": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "icon",
+            "tint",
+            "url"
+          ]
+        },
         "lists": {
           "type": "array",
           "items": {
@@ -9659,6 +9683,7 @@
         "name",
         "key",
         "week",
+        "mark",
         "lists",
         "tasks",
         "steps",
@@ -9980,6 +10005,22 @@
                 "null"
               ]
             },
+            "priority": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "urgent",
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "labels": {
               "type": "array",
               "items": {
@@ -10065,6 +10106,7 @@
             "due_on",
             "starts_on",
             "completed_at",
+            "priority",
             "labels",
             "assignees",
             "body",

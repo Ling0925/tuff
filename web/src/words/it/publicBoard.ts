@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Troppi tentativi. Riprova più tardi.',
   couldntLoad: 'Impossibile caricare la bacheca. Riprova.',
   viewOnly: 'Sola lettura',
-  dueLabel: 'Scadenza',
-  done: 'Completata',
   steps: 'Passaggi',
-  assignees: 'Assegnatari',
-  labels: 'Etichette',
   close: 'Chiudi',
   taskGone: 'Questa attività non è più sulla bacheca.',
 }

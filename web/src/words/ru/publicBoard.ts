@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Слишком много попыток. Попробуйте позже.',
   couldntLoad: 'Не удалось загрузить доску. Попробуйте ещё раз.',
   viewOnly: 'Только просмотр',
-  dueLabel: 'Срок',
-  done: 'Выполнена',
   steps: 'Шаги',
-  assignees: 'Исполнители',
-  labels: 'Метки',
   close: 'Закрыть',
   taskGone: 'Этой задачи больше нет на доске.',
 }

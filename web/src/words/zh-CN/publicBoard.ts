@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: '尝试次数过多，请稍后再试。',
   couldntLoad: '无法加载看板，请重试。',
   viewOnly: '仅查看',
-  dueLabel: '截止日期',
-  done: '已完成',
   steps: '步骤',
-  assignees: '负责人',
-  labels: '标签',
   close: '关闭',
   taskGone: '此任务已不在看板上。',
 }

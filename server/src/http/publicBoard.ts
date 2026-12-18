@@ -112,6 +112,23 @@ const tinted = (labels: Label[]) =>
     for (const ch of l.id) hash = (hash * 31 + ch.charCodeAt(0)) % 100_000
     return { name: l.name, color: l.color ?? TINTS[hash % 10]! }
   })
+/* The eight glyphs a project's id lands on — `web/src/ui/icons.tsx`, `MARKS`. */
+const MARKS = ['globe', 'rocket', 'briefcase', 'code', 'palette', 'chart', 'target', 'bolt'] as const
+/**
+ * The project's mark as the sidebar draws it — `ProjectMark`, `project-mark.md`:
+ * its picture as a signed link, made as a public page's brand picture is;
+ * and the glyph and the tint it chose, or the ones its id works out, worked
+ * out here so a stranger is never handed the id.
+ */
+function markOf(projectId: string, about: { mark_icon: string | null; mark_tint: number | null; icon_key: string | null } | undefined) {
+  let hash = 0
+  for (const ch of projectId) hash = (hash * 31 + ch.charCodeAt(0)) % 100_000
+  return {
+    icon: about?.mark_icon ?? MARKS[hash % MARKS.length]!,
+    tint: about?.mark_tint ?? hash % 10,
+    url: about?.icon_key ? linkFor(about.icon_key) : null,
+  }
+}
 const when = (at: Date | string | null) => (at instanceof Date ? at.toISOString() : at)
 const at = (d: Date | string) => (d instanceof Date ? d.toISOString() : d)
 
@@ -378,7 +395,9 @@ publicBoards.get('/boards/:token', async (c) => {
     for (const r of rows) byList.set(r.list_id, [...(byList.get(r.list_id) ?? []), r])
     const first = lists.flatMap((l) => (byList.get(l.id) ?? []).slice(0, PAGE))
     const steps = await stepsOf(first)
-    const [about] = await tx<{ key: string; week_starts: number; weekend: number[] }[]>`select * from public_board_about(${token})`
+    const [about] = await tx<
+      { key: string; week_starts: number; weekend: number[]; mark_icon: string | null; mark_tint: number | null; icon_key: string | null }[]
+    >`select * from public_board_about(${token})`
     /* Everybody and every label on the board, from one walk of it. */
     const names = await tx<(Person & Label & { kind: 'person' | 'label'; ord: number })[]>`
       select * from public_board_names(${token})`
@@ -405,6 +424,7 @@ publicBoards.get('/boards/:token', async (c) => {
     name: read.head.name,
     key: read.about?.key ?? '',
     week: { starts: read.about?.week_starts ?? 1, weekend: read.about?.weekend ?? [6, 7] },
+    mark: markOf(read.head.project_id, read.about),
     lists: read.lists.map((l) => ({
       id: l.id,
       name: l.name,
@@ -520,6 +540,7 @@ publicBoards.get('/boards/:token/tasks/:number', async (c) => {
       due_on: t.due_on,
       starts_on: t.starts_on,
       completed_at: when(t.completed_at),
+      priority: t.priority,
       labels: tinted(t.labels),
       assignees: faces(t.assignees),
       body: t.body ? forStrangers(t.body) : null,

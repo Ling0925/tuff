@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',
   couldntLoad: 'Չհաջողվեց բեռնել տախտակը։ Փորձեք նորից։',
   viewOnly: 'Միայն դիտում',
-  dueLabel: 'Ժամկետ',
-  done: 'Ավարտված է',
   steps: 'Քայլեր',
-  assignees: 'Պատասխանատուներ',
-  labels: 'Պիտակներ',
   close: 'Փակել',
   taskGone: 'Այս առաջադրանքն այլևս տախտակին չէ։',
 }

@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Zbyt wiele prób. Spróbuj później.',
   couldntLoad: 'Nie udało się wczytać tablicy. Spróbuj ponownie.',
   viewOnly: 'Tylko do wglądu',
-  dueLabel: 'Termin',
-  done: 'Ukończone',
   steps: 'Kroki',
-  assignees: 'Przypisane osoby',
-  labels: 'Etykiety',
   close: 'Zamknij',
   taskGone: 'Tego zadania nie ma już na tablicy.',
 }

@@ -120,7 +120,7 @@ export const sharedLists = (board: PublicBoard): List[] =>
 export const sharedPeople = (board: PublicBoard): SharedPerson[] =>
   board.people.map((p) => ({ actor_id: sharedPersonId(p.name), name: p.name, avatar_url: p.avatar_url, role: 'member' }))
 
-const sharedLabels = (board: PublicBoard) => board.labels.map((l) => ({ id: sharedLabelId(l.name), name: l.name, color: l.color }))
+export const sharedLabels = (board: PublicBoard) => board.labels.map((l) => ({ id: sharedLabelId(l.name), name: l.name, color: l.color }))
 
 /* ---------------------------------------------------------------- the reads */
 

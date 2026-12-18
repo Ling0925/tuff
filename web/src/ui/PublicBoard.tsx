@@ -11,20 +11,38 @@ import {
   sharedAhead,
   sharedHead,
   sharedLabelId,
+  sharedLabels,
+  sharedLists,
   sharedNumber,
+  sharedPeople,
   sharedPersonId,
   sharedProjectId,
   type SharedSaid,
 } from '../data/sharedBoard.js'
 import { setWeek } from '../data/week.js'
-import { shortDay } from '../data/words.js'
+import { FACTS, MORE } from '../data/words.js'
 import { PUBLIC_BOARD as W } from '../words/publicBoard.js'
+import { TASK_DETAIL as TASK } from '../words/taskDetail.js'
 import { Doc } from './Doc.jsx'
 import { Icon } from './glyphs.jsx'
 import { Looks, MadeBy } from './PublicDoc.jsx'
-import { Avatar } from './kit/avatar.jsx'
-import { LabelChip } from './kit/labels.jsx'
-import { Button, Dialog, SecretInput, ToolbarSlot } from './kit.jsx'
+import { ProjectMark } from './icons.jsx'
+import { Fact } from './taskDetail/aside.jsx'
+import {
+  Button,
+  DateButton,
+  Dialog,
+  LabelChip,
+  LabelPick,
+  PRIORITY_SAID,
+  PriorityPick,
+  SecretInput,
+  Status,
+  ToolbarSlot,
+  WhoPick,
+  usePhone,
+  type Label,
+} from './kit.jsx'
 import { Tasks } from './Tasks.jsx'
 
 /**
@@ -49,8 +67,6 @@ const LIVE_EVERY = 60_000
 const AGAIN_AFTER = 10_000
 
 type State = { at: 'loading' } | { at: 'missing' } | { at: 'locked' } | { at: 'trouble' } | { at: 'board'; board: Board }
-
-const day = (s: string) => shortDay(new Date(`${s}T12:00:00`))
 
 /* What the address may say, and what it says by default: a board opens on
    Board. The orders and groupings a stranger's read cannot answer — by
@@ -256,9 +272,13 @@ export function PublicBoard({ token }: { token: string }) {
       ) : board ? (
         <>
           <header className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-8">
-            <h1 data-public-name className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">
-              {board.name}
-            </h1>
+            {/* The project's mark as the sidebar draws it, beside its name. */}
+            <span className="flex min-w-0 flex-1 items-center gap-2 px-2">
+              <ProjectMark id="" name={board.name} url={board.mark.url} icon={board.mark.icon} tint={board.mark.tint} size={24} />
+              <h1 data-public-name className="min-w-0 truncate text-lg font-semibold">
+                {board.name}
+              </h1>
+            </span>
             <span data-testid="public-board-view-only" className="rounded-full px-3 py-1 text-sm whitespace-nowrap bg-track text-ink-2">
               {W.viewOnly}
             </span>
@@ -314,7 +334,7 @@ export function PublicBoard({ token }: { token: string }) {
           <MadeBy known={state.at !== 'loading'} brand={board?.brand} />
         </span>
       </footer>
-      {open && <TaskWindow task={open} onClose={() => setOpen(null)} />}
+      {open && board && <TaskWindow task={open} board={board} projectId={projectId} onClose={() => setOpen(null)} />}
       {gone && (
         <Dialog
           title={W.taskGone}
@@ -329,37 +349,30 @@ export function PublicBoard({ token }: { token: string }) {
   )
 }
 
-/** One of the window's rows: what it is, and what the card says. */
-function Fact({ said, children }: { said: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-h-[32px] items-center gap-4">
-      <dt className="w-24 shrink-0 text-sm text-ink-3">{said}</dt>
-      <dd className="flex min-w-px flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-base text-ink">{children}</dd>
-    </div>
-  )
-}
-
 /**
- * A card's window: read like the card it opens — the list it is in at the
- * head, the title as the window's heading, its dates, people and labels as
- * rows, then its description and its steps. The window that grows with
- * what it holds, to the height of the screen, the rest scrolling in it.
+ * A card's window, read as an open task is inside — `TaskDetail.tsx`, its
+ * `data-task-facts`: the title, then the facts in two columns (chips on a
+ * phone) — Status with the list's own ring, Assigned, Labels, Priority,
+ * Start and Due — each drawn by the control the inside draws it with, read
+ * only; then its description and its steps. No Close at the foot: the ×,
+ * Escape and the scrim shut it.
  */
-function TaskWindow({ task, onClose }: { task: PublicBoardTask; onClose: () => void }) {
+function TaskWindow({ task, board, projectId, onClose }: { task: PublicBoardTask; board: Board; projectId: string; onClose: () => void }) {
   const t = task.task
+  const chips = usePhone()
+  const lists = sharedLists(board)
+  /* Everybody the filters know and anybody on this card besides. */
+  const people = [
+    ...sharedPeople(board),
+    ...t.assignees
+      .filter((p) => !board.people.some((q) => q.name === p.name))
+      .map((p) => ({ actor_id: sharedPersonId(p.name), name: p.name, avatar_url: p.avatar_url, role: 'member' as const })),
+  ]
+  const assigned = t.assignees.map((p) => sharedPersonId(p.name))
+  const labels: Label[] = t.labels.map((l) => ({ id: sharedLabelId(l.name), name: l.name, color: l.color }))
+  const nothing = () => {}
   return (
-    <Dialog
-      title={t.title}
-      testId="public-board-task"
-      head={
-        <span data-public-task-list className="truncate text-ink-2" style={{ letterSpacing: 'var(--track-body)' }}>
-          {t.completed_at ? `${t.list_name} · ${W.done}` : t.list_name}
-        </span>
-      }
-      onClose={onClose}
-      onWork
-      footer={<Button onClick={onClose}>{W.close}</Button>}
-    >
+    <Dialog title={t.title} testId="public-board-task" head={<span aria-hidden />} onClose={onClose} onWork>
       <div className="flex flex-col gap-6 px-4 pt-2 pb-6">
         <h2
           className={`text-xl leading-[1.3] font-semibold ${t.completed_at ? 'text-ink-3' : 'text-ink'}`}
@@ -367,30 +380,77 @@ function TaskWindow({ task, onClose }: { task: PublicBoardTask; onClose: () => v
         >
           {t.title}
         </h2>
-        {(t.due_on || t.assignees.length > 0 || t.labels.length > 0) && (
-          <dl className="flex flex-col gap-1">
-            {t.due_on && <Fact said={W.dueLabel}>{day(t.due_on)}</Fact>}
-            {t.assignees.length > 0 && (
-              <Fact said={W.assignees}>
-                {t.assignees.map((p) => (
-                  <span key={`${p.name}.${p.avatar_url}`} className="flex items-center gap-2">
-                    <Avatar name={p.name} url={p.avatar_url} size={20} />
-                    {p.name}
-                  </span>
-                ))}
-              </Fact>
-            )}
-            {t.labels.length > 0 && (
-              <Fact said={W.labels}>
-                <span className="flex flex-wrap gap-1">
-                  {t.labels.map((l) => (
-                    <LabelChip key={l.name} label={{ ...l, id: l.name }} />
-                  ))}
-                </span>
-              </Fact>
-            )}
-          </dl>
-        )}
+        <div
+          data-task-facts
+          data-chips={chips || undefined}
+          className={chips ? 'flex flex-wrap gap-2 py-1' : 'grid grid-cols-1 gap-x-8 py-1 sm:grid-cols-2'}
+        >
+          <Fact chip={chips} icon="statusDoing" label={MORE.status}>
+            <Status lists={lists} value={t.list_id} said={t.title} disabled onPick={nothing} />
+            <span data-public-task-list className="truncate">
+              {t.list_name}
+            </span>
+          </Fact>
+          <Fact chip={chips} icon="person" label={MORE.assigned} testId="task-assignees">
+            <WhoPick people={people} value={assigned} said={t.title} size={20} disabled project={projectId} onPick={nothing} />
+            <span className="truncate" style={{ color: assigned.length ? 'var(--ink)' : 'var(--ink-3)' }}>
+              {t.assignees.map((p) => p.name).join(', ') || (chips ? MORE.assigned : TASK.noOne)}
+            </span>
+          </Fact>
+          <Fact chip={chips} grow snug={labels.length === 1} icon="tag" label={FACTS.labels}>
+            <LabelPick
+              wrap={!chips}
+              all={sharedLabels(board)}
+              value={labels}
+              said={t.title}
+              disabled
+              {...(chips
+                ? {
+                    face:
+                      labels.length === 1 ? (
+                        <LabelChip label={labels[0]!} size={14} />
+                      ) : (
+                        <span className="flex items-center gap-2" style={{ color: labels.length ? 'var(--ink)' : 'var(--ink-3)' }}>
+                          <Icon name="tag" size={14} />
+                          {labels.length ? TASK.nLabels(labels.length) : FACTS.labels}
+                        </span>
+                      ),
+                  }
+                : {})}
+              onMake={async () => null}
+              onPick={nothing}
+            />
+          </Fact>
+          <Fact chip={chips} icon="flag" label={FACTS.priority}>
+            <PriorityPick value={t.priority} said={t.title} disabled onPick={nothing} />
+            <span style={{ color: t.priority ? 'var(--ink)' : 'var(--ink-3)' }}>
+              {t.priority ? PRIORITY_SAID[t.priority] : chips ? FACTS.priority : TASK.noPriority}
+            </span>
+          </Fact>
+          <Fact chip={chips} lead icon="cal" label={FACTS.start}>
+            <DateButton
+              project={projectId}
+              testId="task-start"
+              said={TASK.startDateOf(t.title)}
+              {...(chips ? { empty: FACTS.start } : {})}
+              value={t.starts_on}
+              disabled
+              onPick={nothing}
+            />
+          </Fact>
+          <Fact chip={chips} lead icon="cal" label={FACTS.due}>
+            <DateButton
+              project={projectId}
+              className="flex min-w-0 max-w-full items-center gap-2 text-base tabular-nums"
+              testId="task-due"
+              said={TASK.dueDateOf(t.title)}
+              {...(chips ? { empty: FACTS.due } : {})}
+              value={t.due_on}
+              disabled
+              onPick={nothing}
+            />
+          </Fact>
+        </div>
         {/* The window's own column, not `.reads`: that one reaches out over a
             screen's gutter for its scrollbar, and inside a window it reached
             past the window's edge and scrolled it sideways. */}

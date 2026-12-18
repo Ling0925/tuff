@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Terlalu banyak percobaan. Coba lagi nanti.',
   couldntLoad: 'Tidak dapat memuat papan. Coba lagi.',
   viewOnly: 'Hanya lihat',
-  dueLabel: 'Tenggat',
-  done: 'Selesai',
   steps: 'Langkah',
-  assignees: 'Penerima tugas',
-  labels: 'Label',
   close: 'Tutup',
   taskGone: 'Tugas ini sudah tidak ada di papan.',
 }

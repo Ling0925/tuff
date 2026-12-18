@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Çok fazla deneme. Daha sonra tekrar deneyin.',
   couldntLoad: 'Pano yüklenemedi. Tekrar deneyin.',
   viewOnly: 'Yalnızca görüntüleme',
-  dueLabel: 'Son tarih',
-  done: 'Tamamlandı',
   steps: 'Adımlar',
-  assignees: 'Atanan kişiler',
-  labels: 'Etiketler',
   close: 'Kapat',
   taskGone: 'Bu görev artık panoda değil.',
 }

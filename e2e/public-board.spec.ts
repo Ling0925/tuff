@@ -94,10 +94,20 @@ test('a board is shared to the web with a password, read by somebody with no acc
   expect(drawn.length, `the window drew at ${drawn.join(', ')} px`).toBe(1)
   const opened = reads.getByTestId('public-board-task')
   await expect(opened).toContainText(title)
-  // Read like the card: its title the window's heading, its list at the head.
+  // Read as an open task is inside: its title, then the facts — Status with
+  // its list, Assigned, Labels, Priority, Start and Due — each read-only.
   await expect(opened.getByRole('heading', { name: title })).toBeVisible()
+  const facts = opened.locator('[data-task-facts]')
+  await expect(facts).toBeVisible()
+  for (const fact of ['Status', 'Assigned', 'Labels', 'Priority', 'Start', 'Due']) {
+    await expect(facts.locator('[data-fact-label]').filter({ hasText: fact })).toHaveCount(1)
+  }
   await expect(opened.locator('[data-public-task-list]')).not.toBeEmpty()
+  await expect(facts.locator('button:not([disabled])')).toHaveCount(0)
   await expect(opened.locator('input, textarea, [contenteditable="true"]')).toHaveCount(0)
+  // No Close at its foot: the ×, Escape and the scrim shut it.
+  await expect(opened.getByRole('button', { name: 'Close', exact: true })).toHaveCount(1)
+  await expect(opened.getByTestId('dialog-close')).toHaveCount(1)
   await reads.keyboard.press('Escape')
   await expect(opened).toHaveCount(0)
 

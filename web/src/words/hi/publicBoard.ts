@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'बहुत ज़्यादा कोशिशें। बाद में फिर से कोशिश करें।',
   couldntLoad: 'बोर्ड लोड नहीं हो सका। फिर से कोशिश करें।',
   viewOnly: 'सिर्फ़ देखने के लिए',
-  dueLabel: 'नियत तारीख',
-  done: 'पूरा हुआ',
   steps: 'चरण',
-  assignees: 'ज़िम्मेदार',
-  labels: 'लेबल',
   close: 'बंद करें',
   taskGone: 'यह टास्क अब बोर्ड पर नहीं है।',
 }

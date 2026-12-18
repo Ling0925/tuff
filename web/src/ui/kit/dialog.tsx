@@ -73,7 +73,9 @@ export function Dialog({
   title: string
   onClose: () => void
   children: React.ReactNode
-  footer: React.ReactNode
+  /** Its actions at the foot; none, and the window has no foot — one that
+      only shows something, shut by its ×, Escape or the scrim. */
+  footer?: React.ReactNode
   testId?: string
   /**
    * Large is a window somebody writes in — a task, made in the shape it is
@@ -366,9 +368,11 @@ export function Dialog({
             </button>
           </div>
           {large ? children : <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>}
-          <div className="flex shrink-0 items-center gap-2 px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
-            {footer}
-          </div>
+          {footer !== undefined && (
+            <div className="flex shrink-0 items-center gap-2 px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+              {footer}
+            </div>
+          )}
         </div>
       </div>
     </div>,

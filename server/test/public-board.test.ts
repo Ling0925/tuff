@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { app } from '../src/http/routes.js'
 import { hashToken } from '../src/auth/crypto.js'
 import { attempt } from '../src/http/limits.js'
+import { keepBoardHeadsFor } from '../src/http/publicBoard.js'
 import { origin } from '../src/publicUrl.js'
 import { closeRealtime } from '../src/realtime.js'
 import { addManager, addPerson, asTableOwner, bearerFor, closeDb, makeOwner, makeProject, severalOn, uuidv7, withActor } from './helpers.js'
@@ -390,6 +391,38 @@ test('the board reads as the app draws it: handle, week, priority, dates, steps 
   }
   // A limit is a column's: the board's head takes none.
   assert.equal((await look(`/api/public/boards/${link}?limit=10`)).status, 400)
+})
+
+test("the board wears its project's mark — chosen, worked out, or its picture as a signed link — and a card's window its priority", async () => {
+  const s = await scene()
+  const made = await post(`/api/projects/${s.project}/tasks`, s.token, { title: 'Ship it', list_id: s.todo, priority: 'urgent' })
+  const link = await share(s)
+  const owner = asTableOwner()
+  // Nothing chosen: the glyph and tint the id works out, and no picture.
+  const first = await look(`/api/public/boards/${link}`)
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  const mark = first.body.mark as { icon: string; tint: number; url: string | null }
+  assert.ok(['globe', 'rocket', 'briefcase', 'code', 'palette', 'chart', 'target', 'bolt'].includes(mark.icon), mark.icon)
+  assert.ok(Number.isInteger(mark.tint) && mark.tint >= 0 && mark.tint <= 9)
+  assert.equal(mark.url, null)
+  // Chosen, and a picture: the picture by a signed link, and no key or id beside it.
+  const key = `${s.workspaceId}/mark-${Date.now()}.png`
+  await owner`update project set mark_icon = 'rocket', mark_tint = 3, icon_key = ${key} where id = ${s.project}`
+  keepBoardHeadsFor(0)
+  try {
+    const again = await look(`/api/public/boards/${link}`)
+    assert.equal(again.body.mark.icon, 'rocket')
+    assert.equal(again.body.mark.tint, 3)
+    assert.match(again.body.mark.url, /[?&]token=/)
+    assert.deepEqual(Object.keys(again.body.mark).sort(), ['icon', 'tint', 'url'])
+    const said = JSON.stringify(again.body)
+    assert.ok(!said.includes('icon_key') && !said.includes(s.project), 'the board says its key or its id')
+  } finally {
+    keepBoardHeadsFor(30_000)
+  }
+  const open = await look(`/api/public/boards/${link}/tasks/${made.body.number}`)
+  assert.equal(open.status, 200, JSON.stringify(open.body))
+  assert.equal(open.body.task.priority, 'urgent')
 })
 
 test('every card on the first pages has its steps, past the two hundred one read of them takes', async () => {

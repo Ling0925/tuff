@@ -383,6 +383,8 @@ export function DuePick({
         aria-haspopup="dialog"
         aria-expanded={at !== null}
         disabled={disabled}
+        /* A value somebody may read and not change: drawn whole (`theme.css`). */
+        data-reads={disabled || undefined}
         onClick={(e) => {
           /* The row is a link and this is a control sitting on it: a press
              that goes on opens the task instead of answering. */
@@ -521,6 +523,8 @@ export function DateButton({
         aria-haspopup="dialog"
         aria-expanded={at !== null}
         disabled={disabled}
+        /* A value somebody may read and not change: drawn whole (`theme.css`). */
+        data-reads={disabled || undefined}
         onClick={(e) => {
           e.stopPropagation()
           if (at) return setAt(null)

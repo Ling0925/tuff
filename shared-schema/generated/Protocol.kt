@@ -2794,7 +2794,7 @@ data class FeedbackPublic (
     val available: Boolean,
     val brand: Brand? = null,
     val intro: String? = null,
-    val mark: Mark,
+    val mark: FeedbackPublicMark,
 
     @SerialName("moved_to")
     val movedTo: String? = null,
@@ -2807,7 +2807,7 @@ data class FeedbackPublic (
 )
 
 @Serializable
-data class Mark (
+data class FeedbackPublicMark (
     val icon: String,
     val tint: Long,
     val url: String? = null
@@ -5534,6 +5534,7 @@ data class PublicBoardClass (
     val key: String,
     val labels: List<PublicBoardLabel>,
     val lists: List<ListElement>,
+    val mark: PublicBoardMark,
     val name: String,
     val people: List<PublicBoardPerson>,
     val steps: List<PublicBoardStep>,
@@ -5560,6 +5561,13 @@ data class ListElement (
     val nextCursor: String? = null,
 
     val total: Long
+)
+
+@Serializable
+data class PublicBoardMark (
+    val icon: String,
+    val tint: Long,
+    val url: String? = null
 )
 
 @Serializable
@@ -5837,6 +5845,7 @@ data class PublicBoardTaskTask (
     val listName: String,
 
     val number: Long,
+    val priority: Priority? = null,
 
     @SerialName("starts_on")
     val startsOn: String? = null,

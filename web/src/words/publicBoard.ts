@@ -15,11 +15,7 @@ export const PUBLIC_BOARD = say('publicBoard', 'PUBLIC_BOARD', {
   tooMany: 'Too many tries. Try again later.',
   couldntLoad: 'Couldn’t load the board. Try again.',
   viewOnly: 'View only',
-  dueLabel: 'Due',
-  done: 'Done',
   steps: 'Steps',
-  assignees: 'Assignees',
-  labels: 'Labels',
   close: 'Close',
   taskGone: 'This task isn’t on the board any more.',
 })

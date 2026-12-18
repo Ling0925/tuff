@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: '試行回数が多すぎます。しばらくしてからもう一度お試しください。',
   couldntLoad: 'ボードを読み込めませんでした。もう一度お試しください。',
   viewOnly: '閲覧のみ',
-  dueLabel: '期日',
-  done: '完了',
   steps: 'ステップ',
-  assignees: '担当者',
-  labels: 'ラベル',
   close: '閉じる',
   taskGone: 'このタスクはもうボードにありません。',
 }

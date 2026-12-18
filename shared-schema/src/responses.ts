@@ -4124,6 +4124,12 @@ export const PublicBoard = z.object({
   key: z.string(),
   /** The project's week: the ISO day it starts on and its weekend's days. */
   week: z.object({ starts: z.number().int(), weekend: z.array(z.number().int()) }),
+  /**
+   * The project's mark as the sidebar draws it: its picture as a signed
+   * link, else the glyph and the tint (0–9) it chose or its id works out —
+   * worked out on the server, so the id is never sent.
+   */
+  mark: z.object({ icon: z.string(), tint: z.number().int(), url: SignedLink.nullable() }),
   lists: z.array(PublicBoardList),
   /** The first page of every column, in the board's order. */
   tasks: z.array(PublicBoardCard),
@@ -4147,7 +4153,6 @@ export const PublicBoardTask = z.object({
     steps: true,
     steps_done: true,
     sort_key: true,
-    priority: true,
     created_at: true,
     decided_at: true,
   }).extend({

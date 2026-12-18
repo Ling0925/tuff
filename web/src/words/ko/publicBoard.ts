@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: '시도 횟수가 너무 많아요. 나중에 다시 시도하세요.',
   couldntLoad: '보드를 불러오지 못했어요. 다시 시도하세요.',
   viewOnly: '보기 전용',
-  dueLabel: '마감일',
-  done: '완료',
   steps: '단계',
-  assignees: '담당자',
-  labels: '라벨',
   close: '닫기',
   taskGone: '이 작업은 더 이상 보드에 없어요.',
 }

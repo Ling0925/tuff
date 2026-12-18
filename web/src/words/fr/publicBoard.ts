@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Trop de tentatives. Réessayez plus tard.',
   couldntLoad: 'Impossible de charger le tableau. Réessayez.',
   viewOnly: 'Lecture seule',
-  dueLabel: 'Échéance',
-  done: 'Terminée',
   steps: 'Étapes',
-  assignees: 'Responsables',
-  labels: 'Étiquettes',
   close: 'Fermer',
   taskGone: 'Cette tâche n’est plus sur le tableau.',
 }

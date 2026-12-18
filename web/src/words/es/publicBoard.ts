@@ -14,11 +14,7 @@ export const PUBLIC_BOARD: Words<typeof en.PUBLIC_BOARD> = {
   tooMany: 'Demasiados intentos. Inténtalo más tarde.',
   couldntLoad: 'No se pudo cargar el tablero. Inténtalo de nuevo.',
   viewOnly: 'Solo lectura',
-  dueLabel: 'Vencimiento',
-  done: 'Completada',
   steps: 'Pasos',
-  assignees: 'Responsables',
-  labels: 'Etiquetas',
   close: 'Cerrar',
   taskGone: 'Esta tarea ya no está en el tablero.',
 }
