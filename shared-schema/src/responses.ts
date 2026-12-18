@@ -4280,6 +4280,8 @@ export const HomeFile = z.object({
   mark_icon: z.string().nullable(),
   mark_tint: z.number().int().nullable(),
   updated_at: z.string(),
+  /** A picture's copy for showing, signed for this reader; null for anything else, absent from a server before it. */
+  thumb_url: SignedLink.nullable().optional(),
 })
 /** An announcement on its card: who wrote it, when, and its first words. */
 export const HomePost = z.object({

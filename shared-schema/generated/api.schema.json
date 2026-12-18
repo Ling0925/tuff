@@ -17855,6 +17855,12 @@
         },
         "updated_at": {
           "type": "string"
+        },
+        "thumb_url": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

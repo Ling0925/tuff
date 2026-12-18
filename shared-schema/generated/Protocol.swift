@@ -4464,6 +4464,7 @@ public enum API {
         public let markTint: Int?
         public let name: String
         public let number: Int?
+        public let thumbURL: String?
         public let updatedAt: String
 
         public enum CodingKeys: String, CodingKey {
@@ -4472,10 +4473,11 @@ public enum API {
             case markIcon = "mark_icon"
             case markTint = "mark_tint"
             case name, number
+            case thumbURL = "thumb_url"
             case updatedAt = "updated_at"
         }
 
-        public init(contentType: String?, id: String, kind: String, markIcon: String?, markTint: Int?, name: String, number: Int?, updatedAt: String) {
+        public init(contentType: String?, id: String, kind: String, markIcon: String?, markTint: Int?, name: String, number: Int?, thumbURL: String?, updatedAt: String) {
             self.contentType = contentType
             self.id = id
             self.kind = kind
@@ -4483,6 +4485,7 @@ public enum API {
             self.markTint = markTint
             self.name = name
             self.number = number
+            self.thumbURL = thumbURL
             self.updatedAt = updatedAt
         }
     }

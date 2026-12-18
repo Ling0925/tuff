@@ -179,6 +179,8 @@ export function Project({
     wide,
     phone,
     shown,
+    resting,
+    restMoving,
     held,
     setThreadWide,
     objectHead,
@@ -333,7 +335,8 @@ export function Project({
         waiting,
         warmRooms,
         folded,
-        moving: foldMoving,
+        resting,
+        moving: foldMoving || restMoving,
         slot: foldPlace,
         liftTool,
       })}
@@ -654,7 +657,13 @@ export function Project({
 
             {/* Its home, a page of cards. */}
             {shown === 'home' && (
-              <ProjectHome project={project} canReadActivity={canReadActivity} revision={revision + beat} onNavigate={onNavigate} />
+              <ProjectHome
+                project={project}
+                canReadActivity={canReadActivity}
+                canSettings={canSettings}
+                revision={revision + beat}
+                onNavigate={onNavigate}
+              />
             )}
 
             {shown === 'activity' && (

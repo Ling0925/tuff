@@ -6,13 +6,15 @@ import { drawnWhole, login, openProject } from './helpers.js'
  *
  * Off for a new project, which opens on its first tool. Turned on in the
  * project's Settings, the project's row opens a page of cards, one per
- * tool, drawn whole; a card's head opens its tool, a row opens the thing
- * it names, and `0` comes back. Turned off, the row opens the first tool
- * again.
+ * tool, drawn whole, with the project's tools put away; a card is one
+ * press, anywhere on it, to its tool, with nothing inside it to press on
+ * its own; the tools come back on the tool; `0` comes back to the home.
+ * Turned off, the row opens the first tool again.
  */
-test('turned on in Settings, the project opens on its cards; a head opens the tool, a row the thing; off, it opens the first tool', async ({
+test('turned on in Settings, the project opens on its cards with its tools put away; a card opens its tool; off, it opens the first tool', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const stamp = Date.now()
   const name = `Home ${stamp}`
@@ -71,18 +73,60 @@ test('turned on in Settings, the project opens on its cards; a head opens the to
   await expect(home.getByTestId('home-card-tasks')).toContainText(task, { timeout: 15_000 })
   await expect(home.getByTestId('home-card-posts')).toContainText(post)
 
-  /* A card's head opens its tool. */
-  await home.getByTestId('home-card-head-posts').click()
+  /* The project's tools are put away on the home: the cards are the way
+     into them. */
+  const column = page.locator('[data-tools-column]')
+  await expect(column).toHaveAttribute('data-resting', '')
+  await expect(page.getByTestId('tool-tasks')).toBeHidden()
+  await expect(page.getByTestId('tools-fold')).toBeHidden()
+  await expect(home.getByTestId('home-settings')).toBeVisible()
+
+  /* Each card is one press: nothing inside it is a button, a link or a
+     stop for Tab of its own. */
+  for (const tool of ['tasks', 'messages', 'calendar', 'files', 'posts']) {
+    const card = home.getByTestId(`home-card-${tool}`)
+    await expect(card).toHaveJSProperty('tagName', 'BUTTON')
+    await expect(card.locator('button, a, input, [tabindex], [role="button"]')).toHaveCount(0)
+  }
+
+  /* A card opens its tool — the column back as it was, at its width. */
+  await home.getByTestId('home-card-posts').click()
   await expect(page).toHaveURL(/\/posts(\?|$)/)
   await expect(page.getByTestId('project-home')).toHaveCount(0)
+  await expect(column).not.toHaveAttribute('data-resting', '')
+  await expect(page.getByTestId('tool-posts')).toBeVisible()
 
-  /* `0` comes back to the home. */
+  /* `0` comes back to the home, and the column goes again. */
   await page.keyboard.press('0')
   await expect(page).toHaveURL(/\/home(\?|$)/)
+  await expect(page.getByTestId('tool-tasks')).toBeHidden()
 
-  /* A row opens the thing it names, at its own address. */
-  await page.getByTestId('home-card-tasks').getByTestId('home-row').filter({ hasText: task }).click()
-  await expect(page).toHaveURL(/\/tasks\/\d+/)
+  /* A task named on the card is not a door of its own: pressed on, it is
+     the card that answers, with the Tasks tab, not the task. */
+  await page.getByTestId('home-card-tasks').getByText(task).click()
+  await expect(page).toHaveURL(/\/tasks(\?|$)/)
+  await expect(page.getByTestId('tool-tasks')).toBeVisible()
+
+  /* Folded into the side column, the tools under the project's row close
+     on the home and open again on the tool; the choice is kept. */
+  await page.locator('aside [data-project]').filter({ hasText: name }).first().hover()
+  await page.getByTestId('tools-fold').click()
+  await expect(column).toHaveAttribute('data-folded', '')
+  await expect(page.getByTestId('side-tool-tasks')).toBeVisible()
+  await page.keyboard.press('0')
+  await expect(page).toHaveURL(/\/home(\?|$)/)
+  await expect(page.getByTestId('side-tool-tasks')).toBeHidden()
+  await expect(page.locator('aside [data-project][data-selected]')).toContainText(name)
+  /* Enter on a focused card opens it, as a press does. */
+  await page.getByTestId('home-card-files').focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/files(\?|$)/)
+  await expect(page.getByTestId('side-tool-files')).toBeVisible()
+  await expect(column).toHaveAttribute('data-folded', '')
+  /* Unfolded again, for the steps after. */
+  await page.locator('aside [data-project]').filter({ hasText: name }).first().hover()
+  await page.getByTestId('tools-fold').click()
+  await expect(page.getByTestId('tool-settings')).toBeVisible()
 
   /* Turned off: the home's address settles on the first tool. */
   await page.getByTestId('tool-settings').click()

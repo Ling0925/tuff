@@ -7,6 +7,7 @@ import { isId } from '../plane.js'
 import { missing } from './objects.js'
 import { rangeOf } from './limits.js'
 import { eventsOnDays } from './events.js'
+import { thumbFor } from './files.js'
 
 type Vars = { ctx: AuthContext }
 export const home = new Hono<{ Variables: Vars }>()
@@ -164,6 +165,7 @@ home.get('/projects/:id/home', async (c) => {
                       when f.body is null then 'folder'
                       else 'document' end as kind,
                  f.content_type, f.mark_icon, f.mark_tint,
+                 f.storage_key, f.display_key, f.size_bytes,
                  to_char(f.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at
           from file f
           where f.project_id = ${projectId} and f.deleted_at is null and f.folder_id is null
@@ -199,7 +201,13 @@ home.get('/projects/:id/home', async (c) => {
     tasks: answer.tasks,
     messages: answer.messages,
     calendar: answer.calendar,
-    files: answer.files,
+    /* A picture is drawn as itself on the card, as the Files tab draws it:
+       its copy for showing, signed for this reader. The keys do not leave. */
+    files:
+      answer.files?.map(({ storage_key, display_key, size_bytes, ...f }) => ({
+        ...f,
+        thumb_url: thumbFor({ storage_key, display_key, content_type: f.content_type, size_bytes }, ctx.actorId),
+      })) ?? null,
     posts: answer.posts?.map((p) => facedAs(p, 'author_avatar', 'author_avatar_url')) ?? null,
   })
 })

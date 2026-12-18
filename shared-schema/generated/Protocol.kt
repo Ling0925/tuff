@@ -3382,6 +3382,9 @@ data class HomeFile (
     val name: String,
     val number: Long? = null,
 
+    @SerialName("thumb_url")
+    val thumbURL: String? = null,
+
     @SerialName("updated_at")
     val updatedAt: String
 )

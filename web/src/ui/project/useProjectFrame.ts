@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react'
-import { useWidth, useWide, usePhone } from '../kit.jsx'
+import { useWidth, useWide, usePhone, COLUMN_MS } from '../kit.jsx'
 import { carried, tabs, toolsOf, useToolOrder } from '../../data/tools.js'
 import { useLift } from '../useLift.js'
 import { saveOrder, useOrderUndo } from './toolOrder.js'
@@ -7,7 +7,7 @@ import { warmRoom } from '../../data/warm.js'
 import { digit } from '../../data/keys.js'
 import { roomCount } from '../Sidebar.jsx'
 import { recall } from '../../data/memory.js'
-import { fold, useFold } from './fold.js'
+import { fold, lastByKey, rest, useFold } from './fold.js'
 import { settledTab } from '../../data/home.js'
 import { type Post, type ProjectProps } from '../Project.jsx'
 
@@ -136,6 +136,41 @@ export function useProjectFrame({
      no tab, or on one it lacks, is drawn on its home when that is on and
      on its first tool when it is not (`data/home.ts`). */
   const shown = settledTab(tool, { tools: five, home, canSettings })
+
+  /*
+   * The home puts the project's tools away: its cards are the doors to
+   * them, and the column beside the cards said the same five things a
+   * second time. In the column and folded under the project's row alike,
+   * one rule.
+   *
+   * The column goes and comes back on the fold's own movement, and only
+   * when the person moved between the home and a tool of this project with
+   * a pointer: another project is a new screen, drawn at once, and a key's
+   * answer is never animated. Worked out while drawing, not after, so the
+   * width that changes and the transition that eases it land in the same
+   * frame.
+   */
+  const resting = shown === 'home'
+  const [was, setWas] = useState({ project: project.id, resting })
+  /* Counted rather than a flag, so a second move inside the first one's
+     travel waits out its own. */
+  const [travels, setTravels] = useState(0)
+  if (was.project !== project.id || was.resting !== resting) {
+    setWas({ project: project.id, resting })
+    setTravels(was.project === project.id && !lastByKey() ? travels + 1 : 0)
+  }
+  useEffect(() => {
+    if (travels === 0) return
+    const t = setTimeout(() => setTravels(0), COLUMN_MS + 40)
+    return () => clearTimeout(t)
+  }, [travels])
+  const restMoving = travels > 0
+  /* Said to the bar's and the row's fold press, which have nothing to fold
+     while the tools are put away. */
+  useLayoutEffect(() => {
+    rest(resting)
+  }, [resting])
+  useLayoutEffect(() => () => rest(false), [])
 
   /*
    * 1…7 open the tabs, in the order they are drawn.
@@ -322,6 +357,8 @@ export function useProjectFrame({
     wide,
     phone,
     shown,
+    resting,
+    restMoving,
     held,
     setThreadWide,
     objectHead,

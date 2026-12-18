@@ -1778,8 +1778,10 @@ is on. `404` for a project the reader cannot see, or not an id. A part is
   `occurrences`.
 - `files` — six rows of the top level, folders first, then pinned, then
   the latest changed: `{ id, number, name, kind, content_type, mark_icon,
-  mark_tint, updated_at }`, `kind` one of `folder`, `document`, `upload`,
-  `link`. A document the reader may not open is not among them.
+  mark_tint, updated_at, thumb_url }`, `thumb_url` a picture's copy for
+  showing signed for this reader, as the Files tab's rows carry it, `null`
+  for anything else (optional: absent from a server before it), `kind`
+  one of `folder`, `document`, `upload`, `link`. A document the reader may not open is not among them.
 - `posts` — the three newest published announcements, never a draft:
   `{ id, number, title, excerpt, author_id, author_name,
   author_avatar_url, created_at }`.

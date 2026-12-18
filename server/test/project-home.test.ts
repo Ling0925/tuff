@@ -107,6 +107,12 @@ test('the home read: each tool’s latest, a part null when its tool is off, ans
   assert.equal(post.status, 201, JSON.stringify(post.body))
   const file = await call(owner.token, 'POST', `/api/projects/${id}/files`, { name: 'Plan', body: doc('The plan.') })
   assert.equal(file.status, 201, JSON.stringify(file.body))
+  /* A picture at the top of Files, drawn on the card as itself. */
+  const picture = uuidv7()
+  await db`
+    insert into file (id, workspace_id, project_id, author_id, name, storage_key, content_type, size_bytes, uploaded_at)
+    values (${picture}, ${owner.workspaceId}, ${id}, ${owner.ctx.actorId}, 'shot.png',
+            ${`${owner.workspaceId}/home-${picture}`}, 'image/png', 10, now())`
   const ev = await call(owner.token, 'POST', `/api/projects/${id}/events`, {
     title: 'Review',
     all_day: true,
@@ -127,7 +133,11 @@ test('the home read: each tool’s latest, a part null when its tool is off, ans
   assert.equal((h.body.tasks.lists as J[]).find((l) => l.id === list.body.id)?.tasks, 3)
   assert.equal(h.body.posts[0].title, 'Launch on Monday')
   assert.equal(h.body.posts[0].excerpt, 'We launch on Monday.')
-  assert.ok((h.body.files as J[]).some((f) => f.id === file.body.id && f.kind === 'document'))
+  assert.ok((h.body.files as J[]).some((f) => f.id === file.body.id && f.kind === 'document' && f.thumb_url === null))
+  const shot = (h.body.files as J[]).find((f) => f.id === picture)
+  assert.equal(shot?.kind, 'upload')
+  assert.ok(shot?.thumb_url, 'a picture signed for the reader')
+  assert.ok(!('storage_key' in shot) && !('display_key' in shot), 'the keys do not leave')
   assert.equal(h.body.messages.room.id, main)
   assert.equal(h.body.messages.messages[0].excerpt, 'Hello there')
   assert.ok((h.body.calendar.events as J[]).some((e) => e.id === ev.body.id && e.occurrences.length === 1))

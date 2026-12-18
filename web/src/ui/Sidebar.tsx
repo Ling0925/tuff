@@ -299,7 +299,7 @@ export function Sidebar({
   /** A channel left: the list is read again. */
 }) {
   /* Whether the open project's tools are folded under its row. */
-  const { folded: toolsHere } = useFold()
+  const { folded: toolsHere, resting: toolsAway } = useFold()
   /*
    * How many rows the column has room for, so a list is cut only when it
    * would not fit. It stopped at eight whatever the screen, and a tall
@@ -641,7 +641,9 @@ export function Sidebar({
                 {/* Flush with the row's end, as it is with its top and foot:
                     the press is the row's height, and four to its right
                     alone read as a gap — the author's catch. */}
-                {wide && !shut && view === 'projects' && project === p.id && (
+                {/* Not on its home, where the tools are put away and there
+                    is no column to fold. */}
+                {wide && !shut && view === 'projects' && project === p.id && !toolsAway && (
                   <span
                     data-fold-press
                     className="absolute top-1/2 right-0 flex -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/fold:opacity-100"
