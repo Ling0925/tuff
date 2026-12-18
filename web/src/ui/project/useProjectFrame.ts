@@ -246,10 +246,12 @@ export function useProjectFrame({
      window's edge rather than in the middle of the screen; what scrolls in
      it is held to the measure by `.reads`, padding rather than a width. A
      room centres itself. */
-  const held = shown === 'messages' ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : ''
   /* The home's cards run three across, held to 1200 as the reading tools
-     are — its bar with them, so the name sits over the cards. */
+     are — the cards and the bar over them alike, so the name sits over the
+     cards. The bar alone was held once, and on a wide window the cards ran
+     the whole width under a name standing in from their edge. */
   const homeHeld = 'max-w-[calc(1200px+2*var(--gutter))]'
+  const held = shown === 'messages' ? 'max-w-[calc(824px+var(--thread-w,360px)+2*var(--gutter))]' : shown === 'home' ? homeHeld : ''
   /* A thread open beside the room widens the room's column, and the bar
      over it with it, over the same fast ease — `docs/specs/chat-threads.md`. */
   const [threadWide, setThreadWide] = useState(false)
