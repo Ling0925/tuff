@@ -74,7 +74,11 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await expect(reads.locator('[role="menu"]')).toHaveCount(0)
   await card.click({ modifiers: ['Meta'] })
   await expect(reads.locator('[data-taken]')).toHaveCount(0)
-  // Carried across the board, it stays where it is.
+  // Carried across the board, it stays in its column. Where it is drawn may
+  // change — a press and a drag pans the board sideways, as it does inside —
+  // so the column holding it is what is compared, not its box.
+  const home = columns.filter({ has: card })
+  const homeKey = await home.getAttribute('data-column')
   const from = await card.boundingBox()
   const to = await columns.last().boundingBox()
   await reads.mouse.move(from!.x + 20, from!.y + 20)
@@ -82,7 +86,7 @@ test('a board is shared to the web with a password, read by somebody with no acc
   await reads.mouse.move(to!.x + 40, to!.y + 80, { steps: 8 })
   await reads.mouse.up()
   await expect(reads.locator('[data-in-flight]')).toHaveCount(0)
-  expect(await card.boundingBox()).toEqual(from)
+  await expect(columns.filter({ has: card })).toHaveAttribute('data-column', homeKey ?? '')
 
   /* A card's window opens whole, read-only. */
   const title = (await card.locator('[data-open-task]').textContent())!.trim()
