@@ -1,5 +1,6 @@
 import { test, expect, type APIRequest, type Page } from '@playwright/test'
 import {
+  pickSource,
   pickType,
   add,
   close,
@@ -5162,7 +5163,9 @@ test('a body is written as a document, and keeps what was written', async ({ pag
   // And the picture is a file of the project, findable where files are.
   await page.getByTestId('close-task').click()
   await page.getByTestId('tool-files').click()
-  /* A picture, so under Images, wherever it is filed. */
+  /* A picture put in a task is an attachment: under All files, and under
+     Images there, wherever it is filed. */
+  await pickSource(page, 'all')
   await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
 })
@@ -6213,7 +6216,9 @@ test('a comment and a message carry a file, and it is a file of the project', as
    * file with its own lifetime. `docs/specs/rich-text.md`.
    */
   await page.getByTestId('tool-files').click()
-  /* Pictures, so under Images, wherever they are filed. */
+  /* Pictures sent on a comment and a message are attachments: under All
+     files, and under Images there, wherever they are filed. */
+  await pickSource(page, 'all')
   await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText(`room-${stamp}.png`)).toBeVisible()
