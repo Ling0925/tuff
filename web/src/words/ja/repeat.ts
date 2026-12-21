@@ -19,7 +19,7 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   onDate: (date: string) => date,
   fromDone: '完了日から数える',
   onItsDate: '日付になったら開始',
-  onItsDateSaid: 'このタスクが完了していなくても、次のタスクはその日付に始まります',
+  onItsDateSaid: 'このタスクが完了しているかどうかに関係なく、次のタスクはその日付に始まります',
   /* As Google Calendar says it in Japanese: *毎週金曜日*, *2週間ごとの月曜日*, *毎月15日*, *毎年3月14日*. */
   said: (rule: Repeat, on: RuleWords): string => {
     const n = rule.interval ?? 1

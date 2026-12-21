@@ -19,7 +19,7 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   onDate: (date: string) => date,
   fromDone: '从完成时开始计算',
   onItsDate: '到日期时创建',
-  onItsDateSaid: '即使这一项未完成，下一项也会在其日期创建',
+  onItsDateSaid: '无论这一项是否完成，下一项都会在其日期创建',
   /* As Google Calendar says it in Chinese: *每周五*, *每 2 周的周一*, *每月最后一天*.
      The short weekday is *周五*, so one day a week reads *每周五*. */
   said: (rule: Repeat, on: RuleWords): string => {

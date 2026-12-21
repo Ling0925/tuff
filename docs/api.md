@@ -5600,8 +5600,9 @@ back. A next one already finished or deleted is
 left alone.
 
 **Deleting skips.** `DELETE /api/tasks/:id` on an open task with a rule
-makes the next one as finishing would; `POST /api/tasks/:id/restore` on an
-open task takes it back as reopening would. Deleting a list or switching
+— or a finished one still waiting for its date (Open on its date, below)
+— makes the next one as finishing would; `POST /api/tasks/:id/restore` on
+it takes that one back as reopening would. Deleting a list or switching
 a list's `finishes` makes none.
 
 The feed and webhooks: `task.repeat` on the new task, `meta: { from_task_id,
@@ -5612,7 +5613,7 @@ true`; a rule set or cleared is `task.update` with `repeat` (the rule, or
 `update_task` take `repeat`, and `update_task` answers `next: { id,
 number }` when finishing made one.
 
-**Open on its date**, migration 502. A task
+**Open on its date**, migrations 502 and 514. A task
 also carries `repeat_on_date` (boolean), `repeat_opens_on` (a day, or
 `null`) and `repeat_opens_by` (an actor id, or `null`), optional in the
 schema; the first two are on a row of `/api/projects/:id/tasks` too.
@@ -5632,10 +5633,20 @@ date, walked on to today when it is behind; changing the rule or the due
 date works it out again too. It comes at midnight in the zone of
 `repeat_opens_by` (UTC for an agent). Somebody who can no longer read the
 task makes nothing, and `repeat_opens_on` goes `null` until somebody sends
-`repeat_on_date: true` again. Finishing before the date makes the next one
-at once, as always, and the date then makes none: both read the open task
-`for update`, so one date never has two. Reopening one whose next one's
-date has come leaves that next one. The feed and webhooks: `task.repeat`
+`repeat_on_date: true` again. Finishing before the date makes nothing
+then: the task keeps `repeat`, `repeat_on_date` and `repeat_opens_on`,
+the answer's `next` is `null` and the finishing `task.update` has no
+`next_number`; when the date comes the worker makes the next one from it
+as from an open one and takes the rule off it, and it stays finished.
+Reopened before the date it is an open task with its rule and nothing is
+`withdrawn`. Finishing on the date or after, before the worker has made
+it, makes it at once, due on that date; with no `repeat_opens_on` (no due
+date, or paused) finishing makes it at once as without the switch. The
+worker and a finish read the task `for update` and only one carries the
+rule, so one date never has two. Reopening one whose next one's date has
+come leaves that next one. A list switched to `finishes` finishes its
+tasks without making a next one; one with the switch keeps its rule and
+opens on its date. The feed and webhooks: `task.repeat`
 with `on_date: true` in `meta`; turning it on or off is `task.update` with
 `repeat_on_date` and `repeat`. Nobody is woken or notified.
 

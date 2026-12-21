@@ -42,7 +42,7 @@ import {
 import { LISTS_A_PROJECT, pageSize, rangeOf } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
-import { armOpening, makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
+import { armOpening, makeNext, ruleToStore, takeNextBack, waitsForItsDate, type Finished } from '../repeat.js'
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
@@ -2281,8 +2281,20 @@ tasks.patch('/tasks/:id', async (c) => {
       }
       let nextId: string | null = null
       let withdrawn: string | null = null
-      /* A task with a time stays one task: finishing it makes no next one. */
-      if (now && row.completed_at === null && now.completed_at !== null && now.repeat && !now.repeat_at && row.parent_id === null) {
+      /* A task with a time stays one task: finishing it makes no next one.
+         One that
+         opens on its date, finished before that date, keeps its rule and
+         makes nothing now: the date makes the next one — "Open on its
+         date". */
+      if (
+        now &&
+        row.completed_at === null &&
+        now.completed_at !== null &&
+        now.repeat &&
+        !now.repeat_at &&
+        row.parent_id === null &&
+        !(now.repeat_on_date && (await waitsForItsDate(tx, id)))
+      ) {
         const finished: Finished = {
           id,
           project_id: row.project_id,
@@ -3513,7 +3525,9 @@ tasks.delete('/tasks/:id', async (c) => {
     const nextId =
       /* A task with a time is not a series: deleting it stops it, and
          putting it back starts it again. */
-      row.repeat && !row.repeat_at && row.parent_id === null && row.completed_at === null
+      /* And one finished before its date that waits for it: deleted, the
+         date would find nothing, so the series goes on now. */
+      row.repeat && !row.repeat_at && row.parent_id === null && (row.completed_at === null || row.repeat_on_date)
         ? await makeNext(tx, ctx, { ...row, id, list_before: row.list_id, key_before: row.sort_key, list_now: null })
         : null
     /* The one it made, with its parts, as the list draws them — so the
@@ -3546,8 +3560,11 @@ tasks.post('/tasks/:id/restore', async (c) => {
   const id = c.req.param('id')
   const result = await flat(() =>
     withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-      const [row] = await tx<{ deleted_by: string | null; project_id: string; completed_at: string | null }[]>`
-      select t.deleted_by, t.project_id, t.completed_at from task t
+      const [row] = await tx<{ deleted_by: string | null; project_id: string; completed_at: string | null; skipped: boolean }[]>`
+      select t.deleted_by, t.project_id, t.completed_at,
+             /* Its next one made by deleting it, in the same transaction. */
+             exists (select 1 from task n where n.id = t.repeat_next_id and n.created_at = t.deleted_at) as skipped
+      from task t
       join project p on p.id = t.project_id and p.deleted_at is null
       where t.id = ${id} and t.workspace_id = ${ctx.workspaceId} and t.deleted_at is not null
       for update of t`
@@ -3576,8 +3593,9 @@ tasks.post('/tasks/:id/restore', async (c) => {
              or (t.parent_id = p.id and t.deleted_at = p.deleted_at
                  and t.deleted_by is not distinct from p.deleted_by))`
       /* The next one its deleting made goes, and the rule comes back with it.
-       A finished one's next was made by finishing it, and stays. */
-      if (row.completed_at === null) await takeNextBack(tx, ctx, id)
+       A finished one's next was made by finishing it, and stays — unless it
+       was one finished before its date, whose next its deleting made. */
+      if (row.completed_at === null || row.skipped) await takeNextBack(tx, ctx, id)
       /* A task with a time starts again from now, rather than running at
          once for a time that passed while it was gone; one that was paused
          stays paused until somebody sets the time again. */

@@ -19,7 +19,7 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   onDate: (date: string) => `${date} tarihinde`,
   fromDone: 'Tamamlandığı andan itibaren say',
   onItsDate: 'Tarihinde oluştur',
-  onItsDateSaid: 'Bu tamamlanmasa da sonraki kendi tarihinde oluşturulur',
+  onItsDateSaid: 'Bu tamamlansa da tamamlanmasa da sonraki kendi tarihinde oluşturulur',
   /* As Google Calendar says it in Turkish: *Her gün*, *Hafta içi her gün*,
      *Her Cuma*, *2 haftada bir Pazartesi*. A count takes no plural, and
      the suffix is on the fixed word after the number (*2 günde bir*). */

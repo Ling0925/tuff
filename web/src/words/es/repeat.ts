@@ -19,7 +19,7 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   onDate: (date: string) => `El ${date}`,
   fromDone: 'Contar desde que se completa',
   onItsDate: 'Crear en su fecha',
-  onItsDateSaid: 'La siguiente se crea en su fecha, aunque esta no esté completada',
+  onItsDateSaid: 'La siguiente se crea en su fecha, esté esta completada o no',
   /* As Google Calendar says it in Spanish: *Todos los viernes*, *Cada 2 semanas el lunes*. */
   said: (rule: Repeat, on: RuleWords): string => {
     const n = rule.interval ?? 1

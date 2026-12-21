@@ -264,3 +264,184 @@ test('a failure on the way is left for the next pass', async () => {
   await openOnDates()
   assert.equal((await series(s.token, s.project, 'Parcel check')).length, 2)
 })
+
+/*
+ * Finished before its date. A team with a task every weekday
+ * finished today's and found tomorrow's at once, took it for the same task
+ * and finished it again, until two series stood days ahead. Finished
+ * before the day the next one opens, it makes nothing then: it keeps the
+ * rule, and the date makes the next one.
+ */
+
+/** The day come, as the clock would bring it: the task due a day earlier and its next one opening today. */
+const dayComes = (id: string) =>
+  owner`update task set due_on = ${addDays(today(), -1)}::date, repeat_opens_on = ${today()}::date where id = ${id}`
+
+test('finished before its date, it makes nothing then; on the date the worker opens the next one', async () => {
+  const s = await setUp()
+  const { id, labelId } = await parcels(s)
+  /* Due today: the next one opens tomorrow. */
+  await send('PATCH', `/tasks/${id}`, s.token, { due_on: today() })
+  assert.equal((await read(s.token, id)).task.repeat_opens_on, addDays(today(), 1))
+
+  const r = await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.next ?? null, null, 'nothing made now')
+  assert.deepEqual(r.body.next_parts ?? [], [])
+  assert.equal(r.body.withdrawn ?? null, null)
+  const kept = (await read(s.token, id)).task
+  assert.ok(kept.completed_at, 'finished')
+  assert.deepEqual(kept.repeat, { every: 'day' }, 'it keeps the rule')
+  assert.equal(kept.repeat_on_date, true)
+  assert.equal(kept.repeat_opens_on, addDays(today(), 1), 'and its date')
+  assert.equal(kept.repeat_next_id, null)
+  const [finish] = await owner<{ meta: Record<string, unknown> }[]>`
+    select meta from activity_event where action = 'task.update' and object_id = ${id} and meta ? 'finished'
+    order by at desc, id desc limit 1`
+  assert.equal(finish?.meta.next_number, undefined, 'the feed does not say a next one was made')
+
+  /* The worker before the date makes nothing. */
+  await openOnDates()
+  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 1)
+
+  /* The date comes: the next one, as a finish would make it. */
+  await dayComes(id)
+  assert.equal(await openOnDates(), 1)
+  const [old, next] = await series(s.token, s.project, 'Parcel check')
+  assert.equal(old!.id, id)
+  assert.ok(next, 'the next one is made on its date')
+  assert.equal(next.due_on, today())
+  assert.equal(next.completed_at, null)
+  assert.equal(next.list_id, s.todo)
+  assert.deepEqual(next.assignee_ids, [s.ctx.actorId])
+  assert.deepEqual(
+    (next.labels as { id: string }[]).map((l) => l.id),
+    [labelId],
+  )
+  assert.deepEqual(next.repeat, { every: 'day' })
+  assert.equal(next.repeat_on_date, true)
+  assert.equal(next.repeat_opens_on, addDays(today(), 1))
+  assert.deepEqual(
+    (await read(s.token, next.id)).steps.map((p) => [p.title, p.done_at]),
+    [['Count the boxes', null]],
+  )
+  const watching = await owner<{ actor_id: string }[]>`
+    select actor_id from subscribers(${s.workspaceId}, 'task'::object_kind, ${next.id})`
+  assert.ok(
+    watching.some((w) => w.actor_id === s.ctx.actorId),
+    'its watchers',
+  )
+  const before = (await read(s.token, id)).task
+  assert.ok(before.completed_at, 'the finished one stays finished')
+  assert.equal(before.repeat, null, 'and gives up the rule')
+  assert.equal(before.repeat_next_id, null)
+  const [line] = await owner<{ meta: Record<string, unknown> }[]>`
+    select meta from activity_event where action = 'task.repeat' and object_id = ${next.id}`
+  assert.equal(line?.meta.on_date, true)
+  assert.equal(line?.meta.from_task_id, id)
+
+  /* Another pass makes nothing more, and reopening the finished one takes nothing back. */
+  await openOnDates()
+  const back = await send('PATCH', `/tasks/${id}`, s.token, { completed: false })
+  assert.equal(back.body.withdrawn ?? null, null)
+  assert.equal((await read(s.token, id)).task.repeat, null, 'ordinary work')
+  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 2)
+})
+
+test('finished on its date or after, it makes the next one at once, as without the switch', async () => {
+  const s = await setUp()
+  /* After: the worker was down for two days and the task is finished first. */
+  const { id } = await parcels(s)
+  await owner`update task set due_on = ${addDays(today(), -3)}::date, repeat_opens_on = ${addDays(today(), -2)}::date where id = ${id}`
+  const r = await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+  assert.equal(r.body.next?.due_on, today(), 'made at once, due today')
+  assert.equal((await read(s.token, id)).task.repeat, null)
+  await openOnDates()
+  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 2, 'and the date makes nothing more')
+
+  /* Without the switch, finished early: at once, as always. */
+  const plain = await send('POST', `/projects/${s.project}/tasks`, s.token, {
+    title: 'Plain',
+    list_id: s.todo,
+    due_on: today(),
+    repeat: { every: 'day' },
+  })
+  const p = await send('PATCH', `/tasks/${plain.body.id}`, s.token, { completed: true })
+  assert.equal(p.body.next?.due_on, addDays(today(), 1))
+})
+
+test('reopened before its date, it is open work with its rule, nothing is taken back, and the date still opens the next one', async () => {
+  const s = await setUp()
+  const { id } = await parcels(s)
+  await send('PATCH', `/tasks/${id}`, s.token, { due_on: today() })
+  await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+  const back = await send('PATCH', `/tasks/${id}`, s.token, { completed: false })
+  assert.equal(back.status, 200)
+  assert.equal(back.body.withdrawn ?? null, null)
+  assert.equal(back.body.next ?? null, null)
+  const open = (await read(s.token, id)).task
+  assert.equal(open.completed_at, null)
+  assert.deepEqual(open.repeat, { every: 'day' })
+  assert.equal(open.repeat_opens_on, addDays(today(), 1), 'the same date')
+  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 1)
+
+  await dayComes(id)
+  await openOnDates()
+  const all = await series(s.token, s.project, 'Parcel check')
+  assert.deepEqual(
+    all.map((t) => [t.due_on, t.completed_at]),
+    [
+      [addDays(today(), -1), null],
+      [today(), null],
+    ],
+  )
+})
+
+test('finished early and deleted, the series goes on now; put back, it takes that one back and waits again', async () => {
+  const s = await setUp()
+  const { id } = await parcels(s)
+  await send('PATCH', `/tasks/${id}`, s.token, { due_on: today() })
+  await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+  const gone = await send('DELETE', `/tasks/${id}`, s.token)
+  assert.equal(gone.status, 200)
+  assert.equal(gone.body.next?.due_on, addDays(today(), 1), 'skipped: the next one now')
+  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 1)
+
+  const put = await send('POST', `/tasks/${id}/restore`, s.token)
+  assert.equal(put.status, 200)
+  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 1, 'the next one taken back')
+  const again = (await read(s.token, id)).task
+  assert.ok(again.completed_at)
+  assert.deepEqual(again.repeat, { every: 'day' })
+  assert.equal(again.repeat_opens_on, addDays(today(), 1), 'waiting for its date again')
+})
+
+test('finished early, the date and a reopen at the same moment make one next one, never two', async () => {
+  for (let i = 0; i < 4; i++) {
+    const s = await setUp()
+    const { id } = await parcels(s)
+    await send('PATCH', `/tasks/${id}`, s.token, { due_on: today() })
+    await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+    await dayComes(id)
+    await Promise.all([openOnDates(), send('PATCH', `/tasks/${id}`, s.token, { completed: false })])
+    await openOnDates()
+    const today_ = (await series(s.token, s.project, 'Parcel check')).filter((t) => t.due_on === today())
+    assert.equal(today_.length, 1, `one for today (round ${i})`)
+  }
+})
+
+test('finished early, the date and a second finish at the same moment make one next one, never two', async () => {
+  for (let i = 0; i < 4; i++) {
+    const s = await setUp()
+    const { id } = await parcels(s)
+    await send('PATCH', `/tasks/${id}`, s.token, { due_on: today() })
+    /* Finished early, reopened, and — the date come — finished again while the worker runs. */
+    await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+    await send('PATCH', `/tasks/${id}`, s.token, { completed: false })
+    await dayComes(id)
+    await Promise.all([openOnDates(), send('PATCH', `/tasks/${id}`, s.token, { completed: true })])
+    await openOnDates()
+    const today_ = (await series(s.token, s.project, 'Parcel check')).filter((t) => t.due_on === today())
+    assert.equal(today_.length, 1, `one for today (round ${i})`)
+  }
+})

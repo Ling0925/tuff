@@ -19,7 +19,7 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   onDate: (date: string) => `${date}`,
   fromDone: 'Հաշվել կատարելու պահից',
   onItsDate: 'Ստեղծել իր օրը',
-  onItsDateSaid: 'Հաջորդը կստեղծվի իր օրը, նույնիսկ եթե այս մեկը կատարված չէ',
+  onItsDateSaid: 'Հաջորդը կստեղծվի իր օրը՝ անկախ նրանից, այս մեկը կատարված է, թե ոչ',
   /* As Google Calendar says it in Armenian: *Ամեն ուրբաթ*, *2 շաբաթը մեկ՝
      երկուշաբթի օրը*. A noun after a number stays singular. *Շաբաթ* is both
      a week and Saturday, so Saturday is *շաբաթ օր*. */

@@ -281,8 +281,9 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished, opened?: {
   }
 
   /* The rule goes on with the next one; the finished one keeps the way
-     back. One the date made from was not finished, so there is nothing to
-     undo and no way back to keep. */
+     back. One the date made from has none: open, it was not finished, so
+     there is nothing to undo; finished before its date, the finish made
+     nothing, and reopening it now is ordinary work. */
   await tx`update task set repeat = null, repeat_next_id = ${opened ? null : id} where id = ${t.id}`
   await record(tx, ctx, 'task.repeat', {
     projectId: t.project_id,
@@ -365,6 +366,30 @@ export async function armOpening(tx: Tx, ctx: AuthContext, taskId: string): Prom
   if (on !== t.opens_on) await tx`update task set repeat_opens_on = ${on}::date where id = ${taskId}`
 }
 
+/**
+ * Whether a task just finished waits for its date rather than making the
+ * next one now: it opens
+ * on its date, and finishing early does not bring it forward. A
+ * daily task finished today made tomorrow's at once, with the same title
+ * in the same list, and was taken for the same task and finished again.
+ *
+ * True when the switch is on and the day the next one opens has not come
+ * where whoever turned it on is — the zone the worker reads it in, through
+ * their card, UTC when there is none. Then the finished one keeps its rule
+ * and the worker makes the next one on that day. With no day to wait for
+ * (no due date, or paused), or the day come and the worker not yet there,
+ * finishing makes it now, as without the switch.
+ */
+export async function waitsForItsDate(tx: Tx, taskId: string): Promise<boolean> {
+  const [r] = await tx<{ waits: boolean }[]>`
+    select t.repeat_opens_on > (now() at time zone coalesce(
+             (select cc.timezone from colleague_card(t.repeat_opens_by) cc), 'UTC'))::date as waits
+    from task t
+    where t.id = ${taskId} and t.repeat_on_date and t.repeat is not null and t.repeat_at is null
+      and t.parent_id is null and t.repeat_opens_on is not null and t.repeat_opens_by is not null`
+  return r?.waits ?? false
+}
+
 /** For the tests: an opening that fails as a database not answering would. Never set by the product. */
 export const OPENING_FAULTS: { open: ((taskId: string) => boolean) | null } = { open: null }
 
@@ -375,12 +400,14 @@ type Opening = { id: string; workspace_id: string; project_id: string; opens_by:
  * thirty seconds, beside the times of `schedule.ts` — `docs/specs/
  * recurring.md`, "Open on its date".
  *
- * Each is made as whoever turned the switch on, in a transaction of
- * theirs, under their policies: the open one read `for update`, as finishing reads it,
- * and made from only while it still carries the rule, the switch and the
- * day the pass was for. So a finish and the date never make two for one
- * date — whichever comes first takes the rule off, and the other finds
- * nothing. Somebody who has left, or who can no longer read the task,
+ * Open or finished: one finished before its date kept the rule and waits
+ * for it (`waitsForItsDate`). Each is made as whoever turned the switch
+ * on, in a transaction of theirs, under their policies: the task read
+ * `for update`, as finishing reads it, and made from only while it still
+ * carries the rule, the switch and the day the pass was for. So a finish
+ * and the date never make two for one date — whichever makes the next one
+ * takes the rule off, and the other finds nothing; a finish that waits
+ * leaves the rule for the date. Somebody who has left, or who can no longer read the task,
  * makes nothing, and the day is emptied until somebody turns it on again. A
  * failure on the way is left for the next pass. Answers how many it made.
  */
@@ -422,7 +449,7 @@ export async function openOnDates(limit = 50): Promise<number> {
             if (!t) return 'gone' as const
             const [still] = await tx<{ ok: boolean }[]>`
               select true as ok from task
-              where id = ${d.id} and completed_at is null and repeat is not null and repeat_on_date
+              where id = ${d.id} and repeat is not null and repeat_on_date
                 and repeat_at is null and repeat_opens_on = ${d.opens_on}::date and repeat_opens_by = ${d.opens_by}`
             if (!still) return 'moved' as const
             const id = await makeNext(

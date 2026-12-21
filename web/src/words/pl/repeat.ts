@@ -48,7 +48,7 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   onDate: (date: string) => date,
   fromDone: 'Licz od ukończenia',
   onItsDate: 'Twórz w wyznaczonym dniu',
-  onItsDateSaid: 'Następne pojawi się w swoim dniu, nawet jeśli to nie jest ukończone',
+  onItsDateSaid: 'Następne pojawi się w swoim dniu, niezależnie od tego, czy to jest ukończone',
   /* As Google Calendar says it in Polish: *W każdy piątek*, *Co 2 tygodnie w poniedziałek*. */
   said: (rule: Repeat, on: RuleWords): string => {
     const n = rule.interval ?? 1
