@@ -50,6 +50,10 @@ export function useDocDeletes({
 
   const gone = useCallback(
     (f: Deleting) => {
+      /* Once: a second press while the first is on its way — a double
+         click on Delete — sends no second request and offers no second
+         Undo. */
+      if (deleting.current.has(f.id)) return
       setFiles((had) => had && had.filter((x) => x.id !== f.id))
       setUndo({ id: f.id, said: W.deleted(f.name) })
       /* The newest delete is the one offered back — `data/undo.ts`. */
@@ -69,16 +73,26 @@ export function useDocDeletes({
   /* The window that asks, with where the file is shown; `then` runs just
      before it goes — a file's own screen closes to its list. */
   const [asking, setAsking] = useState<{ f: Deleting; shown: ShownIn; then?: (() => void) | undefined } | null>(null)
+  /* Files whose press is waiting on where they are shown: nothing is on
+     the screen for that moment, so a second press then is let go rather
+     than asking, or deleting, twice. */
+  const waiting = useRef(new Set<string>())
   const remove = useCallback(
     async (f: Deleting, how: { then?: () => void } = {}) => {
+      if (waiting.current.has(f.id) || deleting.current.has(f.id)) return
       const upload = f.upload ?? f.kind === 'upload'
-      /* Asked of the server, read ahead while the hand was on the press;
-         an answer that does not come is no reason to keep a file. */
-      const shown = upload ? await readShownIn(f.id).catch(() => null) : null
-      forgetShownIn(f.id)
-      if (shown && shown.places.length > 0) return setAsking({ f, shown, then: how.then })
-      how.then?.()
-      gone(f)
+      waiting.current.add(f.id)
+      try {
+        /* Asked of the server, read ahead while the hand was on the press;
+           an answer that does not come is no reason to keep a file. */
+        const shown = upload ? await readShownIn(f.id).catch(() => null) : null
+        forgetShownIn(f.id)
+        if (shown && shown.places.length > 0) return setAsking({ f, shown, then: how.then })
+        how.then?.()
+        gone(f)
+      } finally {
+        waiting.current.delete(f.id)
+      }
     },
     [gone],
   )
@@ -137,6 +151,7 @@ export function useDocDeletes({
             onClick={() => {
               const was = asking
               setAsking(null)
+              if (deleting.current.has(was.f.id)) return
               was.then?.()
               gone(was.f)
             }}

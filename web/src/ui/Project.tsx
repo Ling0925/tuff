@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { ProjectHome } from './project/ProjectHome.jsx'
 import type { ProjectInList } from '@tracker/shared-schema'
 import { numbered, type Numbered, type SharedKind, type TimeSpan } from '../data/route.js'
@@ -280,6 +281,9 @@ export function Project({
   /* A row in Docs deleted, and offered back.
      Your own always; somebody else's with `file.delete`. */
   const docDeletes = useDocDeletes({ setFiles, load, active: shown === 'files' })
+  /* The file open now, read when a delete asked about earlier goes. */
+  const openNow = useRef(objectId)
+  openNow.current = objectId
   const mayDeleteFile = (authorId: string | undefined) => authorId === meId || can.includes('file.delete')
   /* Renaming and moving a row is changing it: one's own, or anybody's for
      whoever may edit what others made. */
@@ -561,8 +565,13 @@ export function Project({
                 onDelete={(f) =>
                   /* Back to the list it was in, which no longer has it,
                      with the way to take it back at the foot — once it
-                     goes: a file a body shows is asked about first. */
-                  void docDeletes.remove(f, { then: backToList })
+                     goes: a file a body shows is asked about first. Not
+                     if the person has gone on to another file meanwhile. */
+                  void docDeletes.remove(f, {
+                    then: () => {
+                      if (openNow.current === f.id) backToList()
+                    },
+                  })
                 }
                 /* Back to the place it was opened from — a folder, a type
                    — which its own address does not name. */
