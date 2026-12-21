@@ -4,7 +4,7 @@ import postgres from 'postgres'
 import { addDays } from '@tracker/shared-schema'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
-import { OPENING_FAULTS, openBeforeClearing, openOnDates } from '../src/repeat.js'
+import { OPENING_FAULTS, openBeforeClearing, openOneForTests, openOnDates } from '../src/repeat.js'
 import { addManager, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
 
 /*
@@ -444,10 +444,14 @@ async function waiting(s: Awaited<ReturnType<typeof setUp>>, token = s.token) {
   })
   assert.equal(made.status, 201)
   const id = made.body.id as string
+  await send('POST', `/projects/${s.project}/tasks`, token, { title: 'Count the boxes', parent_id: id })
   const r = await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
   assert.equal(r.body.next ?? null, null, 'it waits')
   return id
 }
+
+/** The steps of a task, by title, none of them done. */
+const stepsOf = async (token: string, id: string) => (await read(token, id)).steps.map((p) => [p.title, p.done_at])
 
 test('the one who turned it on gone, a finish makes the next one at once; gone while it waits, the finisher makes it on the date', async () => {
   const s = await setUp()
@@ -540,6 +544,14 @@ test('a waiting finished task deleted makes nothing now; the date still opens th
     ],
     'opened on its date from Recently Deleted',
   )
+  assert.deepEqual(await stepsOf(s.token, all[1]!.id), [['Count the boxes', null]], 'with the steps deleted with it')
+  /* And the one after it keeps them too. */
+  await owner`update task set due_on = ${addDays(today(), -1)}::date, repeat_opens_on = ${today()}::date where id = ${all[1]!.id}`
+  await owner`update task set due_on = ${addDays(today(), -2)}::date where id = ${all[0]!.id}`
+  await openOnDates()
+  const third = (await everyOne(s.project, 'Parcel check')).find((t) => t.due_on === today())
+  assert.ok(third)
+  assert.deepEqual(await stepsOf(s.token, third.id), [['Count the boxes', null]])
 
   /* Deleted and put back before the date: it comes back waiting, and the date makes one. */
   const s2 = await setUp()
@@ -575,6 +587,55 @@ test('a waiting finished task about to be cleared from Recently Deleted makes it
     'made, due on its own date',
   )
   assert.equal(all[0]!.repeat, null)
+  assert.deepEqual(await stepsOf(s.token, all[1]!.id), [['Count the boxes', null]], 'with its steps')
+})
+
+test('a deleted waiting task moved out of a finishing list by deleting the list still opens, and is still made before the clear-out', async () => {
+  for (const path of ['date', 'clear-out'] as const) {
+    const s = await setUp()
+    const id = await waiting(s)
+    await send('PATCH', `/tasks/${id}`, s.token, { list_id: s.done })
+    await send('DELETE', `/tasks/${id}`, s.token)
+    const gone = await send('DELETE', `/lists/${s.done}?into=${s.todo}`, s.token)
+    assert.equal(gone.status, 200)
+    const [row] = await everyOne(s.project, 'Parcel check')
+    assert.equal(row!.completed_at, null, 'its finish emptied by the move')
+    if (path === 'date') {
+      await dayComes(id)
+      await openOnDates()
+    } else {
+      await owner`update task set deleted_at = now() - interval '31 days' where id = ${id} or parent_id = ${id}`
+      await openBeforeClearing(30)
+    }
+    const all = await everyOne(s.project, 'Parcel check')
+    assert.equal(all.length, 2, `the series goes on (${path})`)
+    assert.equal(all.find((t) => t.deleted_at === null)?.completed_at ?? null, null)
+  }
+})
+
+test('a waiting task put back between the clear-out reading it and making it makes nothing early; an archived project is not carried past it', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  await send('DELETE', `/tasks/${id}`, s.token)
+  await owner`update task set deleted_at = now() - interval '31 days' where id = ${id} or parent_id = ${id}`
+  await owner`update project set archived_at = now() where id = ${s.project}`
+  await openBeforeClearing(30)
+  assert.equal((await everyOne(s.project, 'Parcel check')).length, 1, 'archived: nothing made')
+  await owner`update project set archived_at = null where id = ${s.project}`
+  /* Put back after the clear-out read it: the still-deleted check refuses. */
+  await owner`update task set deleted_at = null, deleted_by = null where id = ${id} or parent_id = ${id}`
+  const out = await openOneForTests({
+    id,
+    workspace_id: s.workspaceId,
+    project_id: s.project,
+    opens_by: s.ctx.actorId,
+    opens_on: addDays(today(), 1),
+    finished: true,
+    opens_today: today(),
+    cleared: true,
+  })
+  assert.equal(out, 'moved')
+  assert.equal((await everyOne(s.project, 'Parcel check')).length, 1)
 })
 
 test('a finished task whose day is days behind makes one next one, due today, not one for every missed day', async () => {

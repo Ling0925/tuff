@@ -5614,7 +5614,7 @@ true`; a rule set or cleared is `task.update` with `repeat` (the rule, or
 `update_task` take `repeat`, and `update_task` answers `next: { id,
 number }` when finishing made one.
 
-**Open on its date**, migrations 502, 514 and 515. A task
+**Open on its date**, migrations 502, 514, 515 and 516. A task
 also carries `repeat_on_date` (boolean), `repeat_opens_on` (a day, or
 `null`) and `repeat_opens_by` (an actor id, or `null`), optional in the
 schema; the first two are on a row of `/api/projects/:id/tasks` too.
@@ -5636,7 +5636,7 @@ date works it out again too. It comes at midnight in the zone of
 task makes nothing, and `repeat_opens_on` goes `null` until somebody sends
 `repeat_on_date: true` again. Finishing before the date makes nothing
 then, while `repeat_opens_by` can still make it (joined, and on the
-project or its owner or admin): the task keeps `repeat`, `repeat_on_date`
+project or its owner): the task keeps `repeat`, `repeat_on_date`
 and `repeat_opens_on`, the answer's `next` is `null` and the finishing
 `task.update` has no `next_number`. When the date comes the worker makes
 one next one from it, due on the rule's next date that is today or later
@@ -5650,8 +5650,10 @@ nothing is `withdrawn`. A `PATCH` that leaves such a finished task no
 longer waiting — `repeat_on_date: false`, `due_on: null`, a rule from
 `done`, its opener gone — makes the next one in that request, as
 finishing would, and answers `next`. Deleting it makes nothing; it opens
-on its date from Recently Deleted, and before the clear-out removes it
-the worker makes its next one. Finishing on the date or after, before
+on its date from Recently Deleted, finished or not (deleting its list
+may have moved it out of one that finishes), with the parts deleted with
+it, and before the clear-out removes it the worker makes its next one —
+except in an archived project, as on the date. Finishing on the date or after, before
 the worker has made it, makes it at once, due on the rule's next date
 that is today or later; with no `repeat_opens_on` (no due date, or
 paused), or nobody to make it on the day, finishing makes it at once as

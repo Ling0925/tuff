@@ -130,8 +130,17 @@ export async function makeNext(tx: Tx, ctx: AuthContext, t: Finished, opened?: {
   const parts = await tx<
     { id: string; title: string; body: unknown; assignee_ids: string[]; priority: string | null; due_on: string | null }[]
   >`
-    select id, title, body, assignee_ids, priority, due_on::text as due_on from task
-    where parent_id = ${t.id} and deleted_at is null order by sort_key`
+    select c.id, c.title, c.body, c.assignee_ids, c.priority, c.due_on::text as due_on
+    from task c join task p on p.id = c.parent_id
+    where c.parent_id = ${t.id}
+      /* Its parts still standing; or, made from one deleted — skipped by its
+         deletion, or opened on its date from Recently Deleted — the parts
+         deleted with it, in the same statement by the same person, as
+         putting it back finds them. A part deleted on its own before stays
+         out. */
+      and (case when p.deleted_at is null then c.deleted_at is null
+                else c.deleted_at = p.deleted_at and c.deleted_by is not distinct from p.deleted_by end)
+    order by c.sort_key`
 
   /* Whoever is still on the project: somebody who has left is not given a
      task they could not open. */
@@ -397,7 +406,12 @@ type Opening = {
   opens_by: string | null
   /** Null for one paused, which only the clear-out gives. */
   opens_on: string | null
+  /** Not an open task standing: finished before its day, or deleted while it waited (migration 516). */
   finished: boolean
+  /** Today where the day was decided: the opener's zone, UTC without one. */
+  opens_today: string
+  /** Given by the clear-out: made only while it is still deleted. */
+  cleared?: boolean
 }
 
 type Out = 'made' | 'moved' | 'gone'
@@ -441,8 +455,8 @@ async function openAs(actorId: string, d: Opening): Promise<Out> {
     const [still] = await tx<{ ok: boolean }[]>`
       select true as ok from task
       where id = ${d.id} and repeat is not null and repeat_on_date and repeat_at is null and parent_id is null
-        and (completed_at is not null) = ${d.finished}
-        and (deleted_at is null or completed_at is not null)
+        and (completed_at is not null or deleted_at is not null) = ${d.finished}
+        and (${!d.cleared}::boolean or deleted_at is not null)
         and repeat_opens_on is not distinct from ${d.opens_on}::date
         and repeat_opens_by is not distinct from ${d.opens_by}::uuid`
     if (!still) return 'moved' as const
@@ -453,8 +467,10 @@ async function openAs(actorId: string, d: Opening): Promise<Out> {
        is made when it is back. Finished, it makes one, due on the rule's
        next date that is today or later: a finished task has nobody
        looking at its missed days, and one that waited since before this
-       rule existed (migration 515) must not open a run of overdue copies. */
-    const on = d.finished ? nextDue(rule.data, t.due_on, await todayOf(tx, ctx.actorId)) : d.opens_on!
+       rule existed (migration 515) must not open a run of overdue copies.
+       Today is the one the day was decided in — the opener's, whoever
+       makes it. */
+    const on = d.finished ? nextDue(rule.data, t.due_on, d.opens_today) : d.opens_on!
     const id = await makeNext(
       tx,
       ctx,
@@ -496,6 +512,9 @@ async function openOne(d: Opening): Promise<Out> {
   return 'gone'
 }
 
+/** For the tests: one opening, as the worker or the clear-out would try it. */
+export const openOneForTests = (d: Opening) => openOne(d)
+
 /**
  * The next ones whose date has come, each made once — the worker's, every
  * thirty seconds, beside the times of `schedule.ts` — `docs/specs/
@@ -513,7 +532,8 @@ async function openOne(d: Opening): Promise<Out> {
 export async function openOnDates(limit = 50): Promise<number> {
   const due = await asWorker(
     (tx) =>
-      tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on, finished from task_openings_due(${limit})`,
+      tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on, finished, opens_today::text as opens_today
+                    from task_openings_due(${limit})`,
   )
   let made = 0
   for (const d of due) {
@@ -539,13 +559,13 @@ export async function openOnDates(limit = 50): Promise<number> {
 export async function openBeforeClearing(days: number, limit = 200): Promise<number> {
   const due = await asWorker(
     (tx) =>
-      tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on, finished
+      tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on, finished, opens_today::text as opens_today
                     from task_openings_cleared(${days}, ${limit})`,
   )
   let made = 0
   for (const d of due) {
     try {
-      if ((await openOne(d)) === 'made') made++
+      if ((await openOne({ ...d, cleared: true })) === 'made') made++
     } catch (e) {
       console.error('worker: a deleted repeating task could not open its next one before the clear-out', d.id, e)
     }
