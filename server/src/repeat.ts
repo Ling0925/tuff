@@ -562,8 +562,9 @@ export async function openOnDates(limit = 50): Promise<number> {
  * or later, so a monthly or yearly series is not lost with the row. The
  * clear-out keeps a row that still waits (migration 516), so one not
  * reached this pass — past the limit, or a failure — is made on a later
- * one. One nobody can make is let go, and goes with the next clear-out.
- * Answers how many it made.
+ * one, for seven days past its own. One nobody can make is let go, and
+ * goes with the next clear-out. Read in no fixed order, so ones that keep
+ * failing do not hold every place. Answers how many it made.
  */
 export async function openBeforeClearing(days: number, limit = 200): Promise<number> {
   const due = await asWorker(
@@ -578,7 +579,10 @@ export async function openBeforeClearing(days: number, limit = 200): Promise<num
       if (out === 'made') made++
       /* Nobody can make it: let it go, so the clear-out takes it — it keeps
          every row that still waits (migration 516). */
-      if (out === 'gone') await asWorker((tx) => tx`select task_opening_let_go(${d.id})`)
+      if (out === 'gone') {
+        await asWorker((tx) => tx`select task_opening_let_go(${d.id})`)
+        console.warn('worker: a deleted repeating task nobody can open is let go, its rule taken off, before the clear-out', d.id)
+      }
     } catch (e) {
       console.error('worker: a deleted repeating task could not open its next one before the clear-out', d.id, e)
     }

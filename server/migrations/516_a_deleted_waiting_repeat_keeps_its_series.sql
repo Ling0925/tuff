@@ -31,8 +31,12 @@
  *   from. Read as waiting it would open a second series beside that one.
  *   The application now takes the rule off it as it takes it back; the
  *   copies taken back before that are told by the feed's line every take
- *   back writes, `task.delete` with `withdrawn: true` (`task_withdrawn`),
- *   and both functions pass them by. Rows from 502 on, in production, are
+ *   back writes, `task.delete` with `withdrawn: true`, at the very moment
+ *   of the deletion (`task_withdrawn`: the line's `at` is the row's
+ *   `deleted_at`, both `now()` of the transaction that took it back), and
+ *   both functions pass them by. Tied to the deletion it is, not to the
+ *   task: a copy taken back, put back, and later finished early and
+ *   deleted is waiting again, and is read so. Rows from 502 on, in production, are
  *   left as they are: no row is rewritten here.
  * - The clear-out keeps a task that still waits, and its parts, until its
  *   next one is made (`task_waits_to_open` in `purge_deleted`): the
@@ -41,7 +45,12 @@
  *   thirty days between the two — is not cleared without its next one. It
  *   keeps more, never less. One nobody can make is let go
  *   (`task_opening_let_go`: its rule taken off) and cleared on the next
- *   pass; one in an archived project is not kept.
+ *   pass; one in an archived project is not kept. The keep is bounded:
+ *   seven days past its days in Recently Deleted a row that still waits
+ *   — one whose opening keeps failing — is cleared as before, with a
+ *   warning in the worker's log, so it cannot be kept for ever, nor hold
+ *   what it names. And the worker reads them in no fixed order, so two
+ *   hundred that keep failing cannot take every place in each pass.
  *
  * Rows: none changed. Locks: functions only.
  */
@@ -65,15 +74,16 @@ begin
   return new;
 end $$;
 
-/* A copy taken back: its line in the feed says so, on every take back. */
-create or replace function task_withdrawn(p_task uuid, p_workspace uuid) returns boolean
+/* Deleted by being taken back: the line every take back writes, at the moment of this deletion. */
+drop function if exists task_withdrawn(uuid, uuid);
+create or replace function task_withdrawn(p_task uuid, p_workspace uuid, p_deleted_at timestamptz) returns boolean
 language sql stable set search_path = public, pg_temp as $$
-  select exists (
+  select p_deleted_at is not null and exists (
     select 1 from activity_event e
-    where e.workspace_id = p_workspace and e.object_id = p_task
+    where e.workspace_id = p_workspace and e.object_id = p_task and e.at = p_deleted_at
       and e.action = 'task.delete' and e.meta->>'withdrawn' = 'true')
 $$;
-revoke all on function task_withdrawn(uuid, uuid) from public;
+revoke all on function task_withdrawn(uuid, uuid, timestamptz) from public;
 
 create or replace function task_opening_waits(p_task uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -114,7 +124,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
       and (t.completed_at is not null or t.deleted_at is not null or t.repeat_opens_by is not null)
       and t.repeat_on_date and t.repeat is not null and t.repeat_at is null
       and p.deleted_at is null and p.archived_at is null
-      and (t.deleted_at is null or not task_withdrawn(t.id, t.workspace_id))
+      and (t.deleted_at is null or not task_withdrawn(t.id, t.workspace_id, t.deleted_at))
   )
   select due.id, due.workspace_id, due.project_id, due.repeat_opens_by, due.repeat_opens_on, due.finished, due.opens_today
   from due
@@ -138,8 +148,9 @@ language sql stable security definer set search_path = public, pg_temp as $$
     and t.parent_id is null
     and t.repeat_on_date and t.repeat is not null and t.repeat_at is null
     and p.deleted_at is null and p.archived_at is null
-    and not task_withdrawn(t.id, t.workspace_id)
-  order by t.deleted_at, t.id
+    and not task_withdrawn(t.id, t.workspace_id, t.deleted_at)
+  /* In no fixed order: ones that keep failing do not hold every place. */
+  order by random()
   limit least(greatest(p_limit, 1), 200)
 $$;
 revoke all on function task_openings_cleared(int, int) from public;
@@ -155,19 +166,22 @@ end $$;
 revoke all on function task_opening_let_go(uuid) from public;
 grant execute on function task_opening_let_go(uuid) to tracker_worker;
 
-/* A deleted task the clear-out keeps: one still waiting for its date, or a part of one. */
-create or replace function task_waits_to_open(p_task uuid) returns boolean
+/* A deleted task the clear-out keeps: one still waiting for its date, or a
+   part of one — for its days in Recently Deleted and seven more at most. */
+drop function if exists task_waits_to_open(uuid);
+create or replace function task_waits_to_open(p_task uuid, p_days int) returns boolean
 language sql stable set search_path = public, pg_temp as $$
   select exists (
     select 1 from task r
     join task w on w.id = coalesce(r.parent_id, r.id)
     join project p on p.id = w.project_id
     where r.id = p_task and w.deleted_at is not null and w.parent_id is null
+      and w.deleted_at >= now() - ((p_days + 7) || ' days')::interval
       and w.repeat is not null and w.repeat_on_date and w.repeat_at is null
       and p.deleted_at is null and p.archived_at is null
-      and not task_withdrawn(w.id, w.workspace_id))
+      and not task_withdrawn(w.id, w.workspace_id, w.deleted_at))
 $$;
-revoke all on function task_waits_to_open(uuid) from public;
+revoke all on function task_waits_to_open(uuid, int) from public;
 
 /* Migration 318's, with the tasks that still wait kept — `task_waits_to_open`. */
 create or replace function purge_deleted(p_days int default 30)
@@ -196,6 +210,17 @@ begin
     end;
   end loop;
 
+  /* Still waiting, past their days and seven more: cleared, and said. */
+  select count(*) into n
+  from task w join project p on p.id = w.project_id
+  where w.deleted_at is not null and w.deleted_at < now() - ((p_days + 7) || ' days')::interval
+    and w.parent_id is null and w.repeat is not null and w.repeat_on_date and w.repeat_at is null
+    and p.deleted_at is null and p.archived_at is null
+    and not task_withdrawn(w.id, w.workspace_id, w.deleted_at);
+  if n > 0 then
+    raise warning 'purge: % repeating tasks still waiting for their date are cleared without their next one, seven days past their own', n;
+  end if;
+
   select array_agg(c.table_name::text) into todo
   from information_schema.columns c
   join information_schema.tables tb
@@ -206,7 +231,7 @@ begin
     moved := false;
     left_over := '{}';
     foreach t in array todo loop
-      waits := case when t = 'task' then ' and not task_waits_to_open(id)' else '' end;
+      waits := case when t = 'task' then format(' and not task_waits_to_open(id, %s)', p_days) else '' end;
       begin
         execute format(
           'delete from %I where deleted_at is not null and deleted_at < now() - $1', t) || waits
@@ -223,7 +248,7 @@ begin
     if not moved then
       -- Row by row, keeping what something live still names.
       foreach t in array todo loop
-        waits := case when t = 'task' then ' and not task_waits_to_open(id)' else '' end;
+        waits := case when t = 'task' then format(' and not task_waits_to_open(id, %s)', p_days) else '' end;
         for r in execute format(
           'select ctid from %I where deleted_at is not null and deleted_at < now() - $1', t) || waits
           using (p_days || ' days')::interval

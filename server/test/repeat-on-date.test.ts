@@ -653,6 +653,12 @@ test('a finished task whose day is days behind makes one next one, due today, no
   )
 })
 
+/* A copy taken back, its days in Recently Deleted up: the row and the line that took it back age together. */
+const agedTakenBack = async (copy: string) => {
+  await owner`update task set deleted_at = deleted_at - interval '31 days' where id = ${copy} or parent_id = ${copy}`
+  await owner`update activity_event set at = at - interval '31 days' where object_id = ${copy} and action = 'task.delete'`
+}
+
 /* A copy taken back as it stood before the application took its rule off with it: what rows from 502 on look like. */
 const asBefore = (copy: string, opensBy: string) =>
   owner`update task set repeat = ${owner.json({ every: 'day' })}, repeat_on_date = true, repeat_opens_by = ${opensBy},
@@ -683,7 +689,7 @@ test('a copy taken back by Undo after a skip opens nothing on its date, nor befo
   /* One taken back before that, still holding its rule: passed by all the same. */
   await asBefore(copy, s.ctx.actorId)
   await openOnDates()
-  await owner`update task set deleted_at = now() - interval '31 days' where id = ${copy} or parent_id = ${copy}`
+  await agedTakenBack(copy)
   await openBeforeClearing(30)
   const all = await everyOne(s.project, 'Weekly')
   assert.deepEqual(
@@ -694,7 +700,7 @@ test('a copy taken back by Undo after a skip opens nothing on its date, nor befo
     ],
     'no second series',
   )
-  const [kept] = await owner<{ waits: boolean }[]>`select task_waits_to_open(${copy}) as waits`
+  const [kept] = await owner<{ waits: boolean }[]>`select task_waits_to_open(${copy}, 30) as waits`
   assert.equal(kept!.waits, false, 'and the clear-out takes it')
 })
 
@@ -722,7 +728,7 @@ test('a copy taken back by reopening the task whose finish made it opens nothing
 
   await asBefore(copy, manager.actorId)
   await openOnDates()
-  await owner`update task set deleted_at = now() - interval '31 days' where id = ${copy} or parent_id = ${copy}`
+  await agedTakenBack(copy)
   await openBeforeClearing(30)
   assert.equal((await everyOne(s.project, 'Invoices')).length, 2, 'the task and the copy taken back, nothing more')
 })
@@ -760,4 +766,80 @@ test('the clear-out keeps a task that still waits until its next one is made, an
   await openBeforeClearing(30)
   await clearOut()
   assert.equal((await everyOne(s2.project, 'Parcel check')).length, 0, 'let go, and cleared')
+})
+
+test('a copy taken back, put back, then finished early and deleted is waiting again, and opens', async () => {
+  const s = await setUp()
+  const made = await send('POST', `/projects/${s.project}/tasks`, s.token, {
+    title: 'Weekly',
+    list_id: s.todo,
+    due_on: addDays(today(), 3),
+    repeat: { every: 'day' },
+    repeat_on_date: true,
+  })
+  const skipped = await send('DELETE', `/tasks/${made.body.id}`, s.token)
+  const copy = skipped.body.next.id as string
+  await send('POST', `/tasks/${made.body.id}/restore`, s.token)
+  const putBack = await send('POST', `/tasks/${copy}/restore`, s.token)
+  assert.equal(putBack.status, 200)
+  /* The copy is work of its own now, with a rule of its own, finished early and deleted. */
+  await send('PATCH', `/tasks/${copy}`, s.token, {
+    title: 'Own',
+    due_on: addDays(today(), 3),
+    repeat: { every: 'week' },
+    repeat_on_date: true,
+  })
+  const r = await send('PATCH', `/tasks/${copy}`, s.token, { completed: true })
+  assert.equal(r.body.next ?? null, null, 'it waits')
+  await send('DELETE', `/tasks/${copy}`, s.token)
+  const [w] = await owner<{ waits: boolean }[]>`select task_waits_to_open(${copy}, 30) as waits`
+  assert.equal(w!.waits, true, 'waiting, though it was once taken back')
+  await owner`update task set deleted_at = now() - interval '31 days' where id = ${copy} or parent_id = ${copy}`
+  await openBeforeClearing(30)
+  assert.deepEqual(
+    (await everyOne(s.project, 'Own')).map((t) => [t.due_on, t.deleted_at !== null]),
+    [
+      [addDays(today(), 3), true],
+      [addDays(today(), 10), false],
+    ],
+    'its next one made',
+  )
+})
+
+test('the clear-out keeps a waiting task seven days past its own at most, and clears ordinary ones in the same pass', async () => {
+  const s = await setUp()
+  const kept = await waiting(s)
+  await send('DELETE', `/tasks/${kept}`, s.token)
+  const plain = await send('POST', `/projects/${s.project}/tasks`, s.token, { title: 'Plain', list_id: s.todo })
+  await send('DELETE', `/tasks/${plain.body.id}`, s.token)
+  await owner`update task set deleted_at = now() - interval '31 days' where id in (${kept}, ${plain.body.id}) or parent_id = ${kept}`
+  await clearOut()
+  const left = async (id: string) =>
+    (await owner<{ n: number }[]>`select count(*)::int as n from task where id = ${id} or parent_id = ${id}`)[0]!.n
+  assert.equal(await left(plain.body.id), 0, 'the ordinary one cleared')
+  assert.equal(await left(kept), 2, 'the waiting one kept, with its step')
+
+  /* Past its days and seven more, one whose opening kept failing goes as before. */
+  await owner`update task set deleted_at = now() - interval '38 days' where id = ${kept} or parent_id = ${kept}`
+  await clearOut()
+  assert.equal(await left(kept), 0, 'cleared past the margin')
+})
+
+test('a step deleted on its own before its waiting task is kept with it, and stays out of the next one', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  const other = await send('POST', `/projects/${s.project}/tasks`, s.token, { title: 'Weigh them', parent_id: id })
+  await send('DELETE', `/tasks/${other.body.id}`, s.token)
+  await send('DELETE', `/tasks/${id}`, s.token)
+  await owner`update task set deleted_at = deleted_at - interval '31 days' where id = ${id} or parent_id = ${id}`
+  await clearOut()
+  const [n] = await owner<{ n: number }[]>`select count(*)::int as n from task where id = ${id} or parent_id = ${id}`
+  assert.equal(n!.n, 3, 'kept, both steps with it')
+  await openBeforeClearing(30)
+  const next = (await everyOne(s.project, 'Parcel check')).find((t) => t.deleted_at === null)
+  assert.ok(next)
+  assert.deepEqual(await stepsOf(s.token, next.id), [['Count the boxes', null]], 'only the step deleted with it')
+  await clearOut()
+  const [after] = await owner<{ n: number }[]>`select count(*)::int as n from task where id = ${id} or parent_id = ${id}`
+  assert.equal(after!.n, 0, 'all cleared once the next one is made')
 })
