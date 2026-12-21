@@ -16,6 +16,35 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-21
+
+### Added
+
+- **My Tasks by when.** Assigned and Subscribed have a row of All, Today,
+  This week and This month. Overdue tasks are in all three and come
+  first. The choice is kept on the device.
+- **Files shows what was added to it.** A new filter on Files' bar shows
+  what was uploaded to Files by default. All files also shows pictures
+  and files from documents, chats, tasks and announcements, each with
+  where it came from. The choice is kept on the device.
+- **Deleting a file says where it's shown.** If a document, task or
+  announcement shows the file, Tuff names them before deleting and says
+  the file can be restored from Recently Deleted.
+
+### Changed
+
+- **On a phone, My Tasks opens on the tasks.** Stats starts folded there
+  until you open it, and stays as you leave it.
+- **"Open on its date" waits for the date.** A repeating task with the
+  switch on that's finished early no longer makes the next one at once:
+  it opens on its day. Finished on its date or later, or deleted while it
+  waits, the series goes on as before.
+
+### Fixed
+
+- The next copy of a repeating task kept its steps when the one before
+  was deleted.
+
 ## [1.10.0] - 2026-12-18
 
 ### Added
@@ -755,7 +784,8 @@ The first public release of Tuff for your own server.
 - A release with a `### Security` section in this changelog is a security
   release.
 
-[Unreleased]: https://github.com/usetuff/tuff/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/usetuff/tuff/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/usetuff/tuff/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/usetuff/tuff/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/usetuff/tuff/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/usetuff/tuff/compare/v1.7.0...v1.8.0
