@@ -374,26 +374,127 @@ export async function armOpening(tx: Tx, ctx: AuthContext, taskId: string): Prom
  * in the same list, and was taken for the same task and finished again.
  *
  * True when the switch is on and the day the next one opens has not come
- * where whoever turned it on is — the zone the worker reads it in, through
- * their card, UTC when there is none. Then the finished one keeps its rule
- * and the worker makes the next one on that day. With no day to wait for
- * (no due date, or paused), or the day come and the worker not yet there,
- * finishing makes it now, as without the switch.
+ * where whoever turned it on is — the zone the worker reads it in — and
+ * that person can still make it, joined and on the project (migration
+ * 515). Then the finished one keeps its rule and the worker makes the next
+ * one on that day. With no day to wait for (no due date, or paused), the
+ * day come and the worker not yet there, or nobody left to make it on the
+ * day, finishing makes it now, as without the switch.
  */
 export async function waitsForItsDate(tx: Tx, taskId: string): Promise<boolean> {
-  const [r] = await tx<{ waits: boolean }[]>`
-    select t.repeat_opens_on > (now() at time zone coalesce(
-             (select cc.timezone from colleague_card(t.repeat_opens_by) cc), 'UTC'))::date as waits
-    from task t
-    where t.id = ${taskId} and t.repeat_on_date and t.repeat is not null and t.repeat_at is null
-      and t.parent_id is null and t.repeat_opens_on is not null and t.repeat_opens_by is not null`
-  return r?.waits ?? false
+  const [r] = await tx<{ waits: boolean }[]>`select task_opening_waits(${taskId}) as waits`
+  return r?.waits === true
 }
 
 /** For the tests: an opening that fails as a database not answering would. Never set by the product. */
 export const OPENING_FAULTS: { open: ((taskId: string) => boolean) | null } = { open: null }
 
-type Opening = { id: string; workspace_id: string; project_id: string; opens_by: string; opens_on: string }
+type Opening = {
+  id: string
+  workspace_id: string
+  project_id: string
+  /** Null when their account was deleted: a finished one is made by the next maker. */
+  opens_by: string | null
+  /** Null for one paused, which only the clear-out gives. */
+  opens_on: string | null
+  finished: boolean
+}
+
+type Out = 'made' | 'moved' | 'gone'
+
+/**
+ * The next one of one task, made as one person, in a transaction of
+ * theirs under their policies: the task read `for update`, as finishing
+ * reads it, and made from only while it still carries the rule, the
+ * switch, the day and the opener the pass was for, and is still as
+ * finished or open as it was. 'gone' when they cannot: not in the
+ * workspace any more, or not able to read the task.
+ */
+async function openAs(actorId: string, d: Opening): Promise<Out> {
+  const ctx = await contextOf(actorId, d.workspace_id)
+  if (!ctx) return 'gone'
+  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx<
+      {
+        author_id: string
+        number: number
+        title: string
+        body: unknown
+        assignee_ids: string[]
+        priority: string | null
+        due_on: string | null
+        starts_on: string | null
+        starts_at: string | null
+        ends_at: string | null
+        repeat: unknown
+        list_id: string | null
+        sort_key: string
+      }[]
+    >`
+      select author_id, number, title, body, assignee_ids, priority, due_on::text as due_on, starts_on::text as starts_on,
+             starts_at, ends_at, repeat, list_id, sort_key
+      from task
+      where id = ${d.id}
+      for update`
+    /* Not to be seen by them any more: nobody to make it as. */
+    if (!t) return 'gone' as const
+    const [still] = await tx<{ ok: boolean }[]>`
+      select true as ok from task
+      where id = ${d.id} and repeat is not null and repeat_on_date and repeat_at is null and parent_id is null
+        and (completed_at is not null) = ${d.finished}
+        and (deleted_at is null or completed_at is not null)
+        and repeat_opens_on is not distinct from ${d.opens_on}::date
+        and repeat_opens_by is not distinct from ${d.opens_by}::uuid`
+    if (!still) return 'moved' as const
+    const rule = Repeat.safeParse(t.repeat)
+    /* A rule nobody can read makes nothing, now or next pass. */
+    if (!rule.success) return 'gone' as const
+    /* Open, it is due on the day that came, and a day the worker missed
+       is made when it is back. Finished, it makes one, due on the rule's
+       next date that is today or later: a finished task has nobody
+       looking at its missed days, and one that waited since before this
+       rule existed (migration 515) must not open a run of overdue copies. */
+    const on = d.finished ? nextDue(rule.data, t.due_on, await todayOf(tx, ctx.actorId)) : d.opens_on!
+    const id = await makeNext(
+      tx,
+      ctx,
+      {
+        id: d.id,
+        project_id: d.project_id,
+        ...t,
+        repeat_on_date: true,
+        repeat_opens_by: d.opens_by,
+        list_before: t.list_id,
+        key_before: t.sort_key,
+        list_now: t.list_id,
+      },
+      { on },
+    )
+    return id ? ('made' as const) : ('gone' as const)
+  })
+}
+
+/**
+ * The next one of one task: as whoever turned the switch on; and, for a
+ * finished one, when they cannot, as whoever finished it last and then as
+ * the series' author (`task_opening_makers`, migration 515). An open one
+ * waits where it can be seen when its opener has gone — somebody finishes
+ * it, or turns the switch on again — but a finished one is in Done, where
+ * nobody looks, and a series left there is a series stopped without a
+ * word.
+ */
+async function openOne(d: Opening): Promise<Out> {
+  const makers = d.finished
+    ? (await asWorker((tx) => tx<{ actor_id: string }[]>`select actor_id from task_opening_makers(${d.id})`)).map((m) => m.actor_id)
+    : d.opens_by
+      ? [d.opens_by]
+      : []
+  for (const who of [...new Set(makers)]) {
+    const out = await openAs(who, d)
+    if (out !== 'gone') return out
+  }
+  return 'gone'
+}
 
 /**
  * The next ones whose date has come, each made once — the worker's, every
@@ -401,79 +502,52 @@ type Opening = { id: string; workspace_id: string; project_id: string; opens_by:
  * recurring.md`, "Open on its date".
  *
  * Open or finished: one finished before its date kept the rule and waits
- * for it (`waitsForItsDate`). Each is made as whoever turned the switch
- * on, in a transaction of theirs, under their policies: the task read
- * `for update`, as finishing reads it, and made from only while it still
- * carries the rule, the switch and the day the pass was for. So a finish
- * and the date never make two for one date — whichever makes the next one
- * takes the rule off, and the other finds nothing; a finish that waits
- * leaves the rule for the date. Somebody who has left, or who can no longer read the task,
- * makes nothing, and the day is emptied until somebody turns it on again. A
+ * for it (`waitsForItsDate`), deleted or not. Each is made by `openOne`.
+ * A finish and the date never make two for one date — whichever makes the
+ * next one takes the rule off, and the other finds nothing; a finish that
+ * waits leaves the rule for the date. When nobody can make it, the day is
+ * emptied and the series waits for somebody to turn the switch on again,
+ * or, for a finished one, to edit it or reopen it (`recurring.md`). A
  * failure on the way is left for the next pass. Answers how many it made.
  */
 export async function openOnDates(limit = 50): Promise<number> {
   const due = await asWorker(
-    (tx) => tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on from task_openings_due(${limit})`,
+    (tx) =>
+      tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on, finished from task_openings_due(${limit})`,
   )
   let made = 0
   for (const d of due) {
     try {
       if (OPENING_FAULTS.open?.(d.id)) throw new Error('a fault the tests made')
-      const ctx = await contextOf(d.opens_by, d.workspace_id)
-      const out = !ctx
-        ? 'gone'
-        : await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-            const [t] = await tx<
-              {
-                author_id: string
-                number: number
-                title: string
-                body: unknown
-                assignee_ids: string[]
-                priority: string | null
-                due_on: string | null
-                starts_on: string | null
-                starts_at: string | null
-                ends_at: string | null
-                repeat: unknown
-                list_id: string | null
-                sort_key: string
-              }[]
-            >`
-              select author_id, number, title, body, assignee_ids, priority, due_on::text as due_on, starts_on::text as starts_on,
-                     starts_at, ends_at, repeat, list_id, sort_key
-              from task
-              where id = ${d.id} and deleted_at is null
-              for update`
-            /* Not to be seen by them any more: nobody to make it as. */
-            if (!t) return 'gone' as const
-            const [still] = await tx<{ ok: boolean }[]>`
-              select true as ok from task
-              where id = ${d.id} and repeat is not null and repeat_on_date
-                and repeat_at is null and repeat_opens_on = ${d.opens_on}::date and repeat_opens_by = ${d.opens_by}`
-            if (!still) return 'moved' as const
-            const id = await makeNext(
-              tx,
-              ctx,
-              {
-                id: d.id,
-                project_id: d.project_id,
-                ...t,
-                repeat_on_date: true,
-                repeat_opens_by: d.opens_by,
-                list_before: t.list_id,
-                key_before: t.sort_key,
-                list_now: t.list_id,
-              },
-              { on: d.opens_on },
-            )
-            /* A rule nobody can read makes nothing, now or next pass. */
-            return id ? ('made' as const) : ('gone' as const)
-          })
+      const out = await openOne(d)
       if (out === 'made') made++
       else if (out === 'gone') await asWorker((tx) => tx`select task_opening_pause(${d.id}, ${d.opens_on}::date)`)
     } catch (e) {
       console.error('worker: a repeating task could not open its next one; tried again next pass', d.id, e)
+    }
+  }
+  return made
+}
+
+/**
+ * Before the clear-out takes them for good: the finished tasks deleted
+ * while they waited for their date, whose days in Recently Deleted are up.
+ * Their next one is made now, due on the rule's next date that is today
+ * or later, so a monthly or yearly series is not lost with the row. One
+ * nobody can make goes with the row. Answers how many it made.
+ */
+export async function openBeforeClearing(days: number, limit = 200): Promise<number> {
+  const due = await asWorker(
+    (tx) =>
+      tx<Opening[]>`select id, workspace_id, project_id, opens_by, opens_on::text as opens_on, finished
+                    from task_openings_cleared(${days}, ${limit})`,
+  )
+  let made = 0
+  for (const d of due) {
+    try {
+      if ((await openOne(d)) === 'made') made++
+    } catch (e) {
+      console.error('worker: a deleted repeating task could not open its next one before the clear-out', d.id, e)
     }
   }
   return made

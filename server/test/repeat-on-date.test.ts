@@ -4,7 +4,7 @@ import postgres from 'postgres'
 import { addDays } from '@tracker/shared-schema'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
-import { OPENING_FAULTS, openOnDates } from '../src/repeat.js'
+import { OPENING_FAULTS, openBeforeClearing, openOnDates } from '../src/repeat.js'
 import { addManager, bearerFor, closeDb, makeOwner, makeProject, withActor } from './helpers.js'
 
 /*
@@ -397,25 +397,6 @@ test('reopened before its date, it is open work with its rule, nothing is taken 
   )
 })
 
-test('finished early and deleted, the series goes on now; put back, it takes that one back and waits again', async () => {
-  const s = await setUp()
-  const { id } = await parcels(s)
-  await send('PATCH', `/tasks/${id}`, s.token, { due_on: today() })
-  await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
-  const gone = await send('DELETE', `/tasks/${id}`, s.token)
-  assert.equal(gone.status, 200)
-  assert.equal(gone.body.next?.due_on, addDays(today(), 1), 'skipped: the next one now')
-  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 1)
-
-  const put = await send('POST', `/tasks/${id}/restore`, s.token)
-  assert.equal(put.status, 200)
-  assert.equal((await series(s.token, s.project, 'Parcel check')).length, 1, 'the next one taken back')
-  const again = (await read(s.token, id)).task
-  assert.ok(again.completed_at)
-  assert.deepEqual(again.repeat, { every: 'day' })
-  assert.equal(again.repeat_opens_on, addDays(today(), 1), 'waiting for its date again')
-})
-
 test('finished early, the date and a reopen at the same moment make one next one, never two', async () => {
   for (let i = 0; i < 4; i++) {
     const s = await setUp()
@@ -444,4 +425,169 @@ test('finished early, the date and a second finish at the same moment make one n
     const today_ = (await series(s.token, s.project, 'Parcel check')).filter((t) => t.due_on === today())
     assert.equal(today_.length, 1, `one for today (round ${i})`)
   }
+})
+
+/* Every one of the title, deleted or not, oldest first — as the table's owner reads them. */
+const everyOne = (project: string, title: string) =>
+  owner<{ id: string; due_on: string; completed_at: Date | null; deleted_at: Date | null; repeat: unknown }[]>`
+    select id, due_on::text as due_on, completed_at, deleted_at, repeat from task
+    where project_id = ${project} and title = ${title} and parent_id is null order by due_on, id`
+
+/** A daily parcel check due today, finished early: it waits for tomorrow. */
+async function waiting(s: Awaited<ReturnType<typeof setUp>>, token = s.token) {
+  const made = await send('POST', `/projects/${s.project}/tasks`, token, {
+    title: 'Parcel check',
+    list_id: s.todo,
+    due_on: today(),
+    repeat: { every: 'day' },
+    repeat_on_date: true,
+  })
+  assert.equal(made.status, 201)
+  const id = made.body.id as string
+  const r = await send('PATCH', `/tasks/${id}`, s.token, { completed: true })
+  assert.equal(r.body.next ?? null, null, 'it waits')
+  return id
+}
+
+test('the one who turned it on gone, a finish makes the next one at once; gone while it waits, the finisher makes it on the date', async () => {
+  const s = await setUp()
+  const manager = await addManager(s.ctx, s.workspaceId, [s.project])
+  const theirs = await bearerFor(manager.actorId, s.workspaceId)
+
+  /* Gone before the finish: nobody to make it on the date, so it is made now. */
+  const early = await send('POST', `/projects/${s.project}/tasks`, theirs, {
+    title: 'Invoices',
+    list_id: s.todo,
+    due_on: today(),
+    repeat: { every: 'day' },
+    repeat_on_date: true,
+  })
+  await owner`update project_member set deleted_at = now() where project_id = ${s.project} and actor_id = ${manager.actorId}`
+  const r = await send('PATCH', `/tasks/${early.body.id}`, s.token, { completed: true })
+  assert.equal(r.body.next?.due_on, addDays(today(), 1), 'made at once')
+  await owner`update project_member set deleted_at = null where project_id = ${s.project} and actor_id = ${manager.actorId}`
+
+  /* Gone while it waits: on the date the finisher makes it. */
+  const id = await waiting(s, theirs)
+  assert.equal((await read(s.token, id)).task.repeat_opens_by, manager.actorId)
+  await owner`update project_member set deleted_at = now() where project_id = ${s.project} and actor_id = ${manager.actorId}`
+  await dayComes(id)
+  await openOnDates()
+  const all = await everyOne(s.project, 'Parcel check')
+  assert.deepEqual(
+    all.map((t) => [t.due_on, t.completed_at !== null]),
+    [
+      [addDays(today(), -1), true],
+      [today(), false],
+    ],
+    'the series goes on',
+  )
+  assert.equal(all[0]!.repeat, null)
+  const [line] = await owner<{ actor_id: string }[]>`
+    select actor_id from activity_event where action = 'task.repeat' and object_id = ${all[1]!.id}`
+  assert.equal(line?.actor_id, s.ctx.actorId, 'made as whoever finished it')
+})
+
+test('the account of whoever turned it on deleted while it waits: the day stays, and the next maker makes it', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  /* What the key's `on delete set null` does to the row. */
+  await owner`update task set repeat_opens_by = null where id = ${id}`
+  assert.equal((await read(s.token, id)).task.repeat_opens_on, addDays(today(), 1), 'a finished one keeps its day')
+  await dayComes(id)
+  await openOnDates()
+  assert.deepEqual(
+    (await everyOne(s.project, 'Parcel check')).map((t) => t.due_on),
+    [addDays(today(), -1), today()],
+  )
+})
+
+test('a waiting finished task edited so it no longer waits makes the next one now', async () => {
+  for (const change of [{ repeat_on_date: false }, { due_on: null }, { repeat: { every: 'day', from: 'done' } }]) {
+    const s = await setUp()
+    const id = await waiting(s)
+    const r = await send('PATCH', `/tasks/${id}`, s.token, change)
+    assert.equal(r.status, 200)
+    assert.ok(r.body.next, `made now (${JSON.stringify(change)})`)
+    assert.equal((await read(s.token, id)).task.repeat, null, 'and the finished one holds no rule')
+    await dayComes(id)
+    await openOnDates()
+    assert.equal((await everyOne(s.project, 'Parcel check')).length, 2, 'one next one')
+  }
+  /* An edit that leaves it waiting makes nothing. */
+  const s = await setUp()
+  const id = await waiting(s)
+  const r = await send('PATCH', `/tasks/${id}`, s.token, { title: 'Parcel check', priority: 'high' })
+  assert.equal(r.body.next ?? null, null)
+  assert.equal((await everyOne(s.project, 'Parcel check')).length, 1)
+})
+
+test('a waiting finished task deleted makes nothing now; the date still opens the next one, and put back first it waits again', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  const gone = await send('DELETE', `/tasks/${id}`, s.token)
+  assert.equal(gone.status, 200)
+  assert.equal(gone.body.next ?? null, null, 'nothing made now')
+  assert.equal((await everyOne(s.project, 'Parcel check')).length, 1)
+  await dayComes(id)
+  await openOnDates()
+  const all = await everyOne(s.project, 'Parcel check')
+  assert.deepEqual(
+    all.map((t) => [t.due_on, t.deleted_at !== null]),
+    [
+      [addDays(today(), -1), true],
+      [today(), false],
+    ],
+    'opened on its date from Recently Deleted',
+  )
+
+  /* Deleted and put back before the date: it comes back waiting, and the date makes one. */
+  const s2 = await setUp()
+  const id2 = await waiting(s2)
+  await send('DELETE', `/tasks/${id2}`, s2.token)
+  const put = await send('POST', `/tasks/${id2}/restore`, s2.token)
+  assert.equal(put.status, 200)
+  const back = (await read(s2.token, id2)).task
+  assert.ok(back.completed_at)
+  assert.equal(back.repeat_opens_on, addDays(today(), 1), 'waiting again')
+  await dayComes(id2)
+  await openOnDates()
+  await openOnDates()
+  assert.equal((await everyOne(s2.project, 'Parcel check')).length, 2, 'one next one')
+})
+
+test('a waiting finished task about to be cleared from Recently Deleted makes its next one first', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  await send('DELETE', `/tasks/${id}`, s.token)
+  /* Before its days are up: nothing. */
+  await openBeforeClearing(30)
+  assert.equal((await everyOne(s.project, 'Parcel check')).length, 1)
+  await owner`update task set deleted_at = now() - interval '31 days' where id = ${id} or parent_id = ${id}`
+  await openBeforeClearing(30)
+  const all = await everyOne(s.project, 'Parcel check')
+  assert.deepEqual(
+    all.map((t) => [t.due_on, t.deleted_at !== null]),
+    [
+      [today(), true],
+      [addDays(today(), 1), false],
+    ],
+    'made, due on its own date',
+  )
+  assert.equal(all[0]!.repeat, null)
+})
+
+test('a finished task whose day is days behind makes one next one, due today, not one for every missed day', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  await owner`update task set due_on = ${addDays(today(), -5)}::date, repeat_opens_on = ${addDays(today(), -4)}::date where id = ${id}`
+  for (let i = 0; i < 4; i++) await openOnDates()
+  const all = await everyOne(s.project, 'Parcel check')
+  assert.deepEqual(
+    all.map((t) => [t.due_on, t.completed_at !== null]),
+    [
+      [addDays(today(), -5), true],
+      [today(), false],
+    ],
+  )
 })

@@ -2285,11 +2285,15 @@ tasks.patch('/tasks/:id', async (c) => {
          One that
          opens on its date, finished before that date, keeps its rule and
          makes nothing now: the date makes the next one — "Open on its
-         date". */
+         date". And one that waited, edited so it no longer does
+         — the switch off, the due date taken off, a rule from done, its
+         opener gone — makes it now, as its finish would have: a finished
+         task never holds a rule nobody will act on. */
+      const finishedNow = row.completed_at === null && now?.completed_at != null
+      const waited = row.completed_at !== null && now?.completed_at != null && Boolean(row.repeat) && row.repeat_on_date
       if (
         now &&
-        row.completed_at === null &&
-        now.completed_at !== null &&
+        (finishedNow || waited) &&
         now.repeat &&
         !now.repeat_at &&
         row.parent_id === null &&
@@ -3061,8 +3065,11 @@ async function copyTask(
 
   /*
    * The repeat, on the task — never a part's. Not when the copy
-   * lands finished, in a list that finishes its tasks: a finished task
-   * keeps no rule (`recurring.md`). Never the time on it (`repeat_at`):
+   * lands finished, in a list that finishes its tasks: a finished copy
+   * would hold a rule with nothing to make its next one — no finish to
+   * come, and no switch to open it on its date. A finished task that waits
+   * for its date (`recurring.md`, "Open on its date") is copied as an open
+   * repeating one is: the copy, open, carries the rule. Never the time on it (`repeat_at`):
    * setting one is a person's act, and whoever sets it gives the work it
    * wakes — the copier did not, and an agent may not
    * (`agent-schedule.md`). The window says both.
@@ -3525,9 +3532,10 @@ tasks.delete('/tasks/:id', async (c) => {
     const nextId =
       /* A task with a time is not a series: deleting it stops it, and
          putting it back starts it again. */
-      /* And one finished before its date that waits for it: deleted, the
-         date would find nothing, so the series goes on now. */
-      row.repeat && !row.repeat_at && row.parent_id === null && (row.completed_at === null || row.repeat_on_date)
+      /* Not one finished before its date and waiting for it: it keeps the
+         rule in Recently Deleted and the date still opens the next one, so
+         tidying Done makes nothing early — `recurring.md`. */
+      row.repeat && !row.repeat_at && row.parent_id === null && row.completed_at === null
         ? await makeNext(tx, ctx, { ...row, id, list_before: row.list_id, key_before: row.sort_key, list_now: null })
         : null
     /* The one it made, with its parts, as the list draws them — so the
@@ -3560,11 +3568,8 @@ tasks.post('/tasks/:id/restore', async (c) => {
   const id = c.req.param('id')
   const result = await flat(() =>
     withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-      const [row] = await tx<{ deleted_by: string | null; project_id: string; completed_at: string | null; skipped: boolean }[]>`
-      select t.deleted_by, t.project_id, t.completed_at,
-             /* Its next one made by deleting it, in the same transaction. */
-             exists (select 1 from task n where n.id = t.repeat_next_id and n.created_at = t.deleted_at) as skipped
-      from task t
+      const [row] = await tx<{ deleted_by: string | null; project_id: string; completed_at: string | null }[]>`
+      select t.deleted_by, t.project_id, t.completed_at from task t
       join project p on p.id = t.project_id and p.deleted_at is null
       where t.id = ${id} and t.workspace_id = ${ctx.workspaceId} and t.deleted_at is not null
       for update of t`
@@ -3593,9 +3598,9 @@ tasks.post('/tasks/:id/restore', async (c) => {
              or (t.parent_id = p.id and t.deleted_at = p.deleted_at
                  and t.deleted_by is not distinct from p.deleted_by))`
       /* The next one its deleting made goes, and the rule comes back with it.
-       A finished one's next was made by finishing it, and stays — unless it
-       was one finished before its date, whose next its deleting made. */
-      if (row.completed_at === null || row.skipped) await takeNextBack(tx, ctx, id)
+       A finished one's next was made by finishing it, and stays; one that
+       waits for its date made none, and comes back waiting. */
+      if (row.completed_at === null) await takeNextBack(tx, ctx, id)
       /* A task with a time starts again from now, rather than running at
          once for a time that passed while it was gone; one that was paused
          stays paused until somebody sets the time again. */

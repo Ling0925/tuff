@@ -21,7 +21,7 @@ import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
 import { schedulePass } from './schedule.js'
-import { openOnDates } from './repeat.js'
+import { openBeforeClearing, openOnDates } from './repeat.js'
 import { releaseSettled } from './settle.js'
 import { sweepCalendarLinks } from './calendarNotice.js'
 
@@ -102,6 +102,14 @@ async function pushes(): Promise<void> {
 }
 
 async function purge(): Promise<void> {
+  /* A finished repeating task deleted while it waited for its date makes
+     its next one before the clear-out takes it. */
+  try {
+    const opened = await openBeforeClearing(PURGE_AFTER_DAYS)
+    if (opened > 0) console.log(`worker: opened ${opened} repeating tasks before clearing them`)
+  } catch (e) {
+    console.error('worker: opening repeating tasks before the clear-out failed', e)
+  }
   /* Each job with its own failure: the clear-out stopping used to take
      the orphaned files' removal down with it. */
   try {
