@@ -2,7 +2,19 @@ import { useEffect, useRef } from 'react'
 import { MAKE, SAYS } from '../../data/words.js'
 import { PROJECT_SAID as W } from '../../words/project.js'
 import { api } from '../../data/api.js'
-import { LinkDialog, GoingRows, FilesFilters, byRecent, fits, says, whoseFits, DocsRows, isImage, pinPressed } from '../Docs.jsx'
+import {
+  LinkDialog,
+  GoingRows,
+  FilesFilters,
+  byRecent,
+  fits,
+  says,
+  sourceFits,
+  whoseFits,
+  DocsRows,
+  isImage,
+  pinPressed,
+} from '../Docs.jsx'
 import { Toolbar, PageTitle, Popover, Find, EmptyState } from '../kit.jsx'
 import { Icon, type IconName } from '../glyphs.jsx'
 import { LABEL } from '../../data/tools.js'
@@ -46,6 +58,9 @@ export function filesList({
   setDocsType,
   docsWhose,
   setDocsWhose,
+  docsSource,
+  setDocsSource,
+  nothingAtAll,
   inBin,
   openBin,
   projectId,
@@ -115,6 +130,9 @@ export function filesList({
     | 'setDocsType'
     | 'docsWhose'
     | 'setDocsWhose'
+    | 'docsSource'
+    | 'setDocsSource'
+    | 'nothingAtAll'
     | 'inBin'
     | 'openBin'
     | 'docsWords'
@@ -163,7 +181,9 @@ export function filesList({
   const flat = !inFolder && (docsType !== null || words !== '')
   const inPlace = listed.filter((f) => (inFolder ? f.folder_id === folderId : flat ? true : (f.folder_id ?? null) === null))
   const ofType = docsType ? inPlace.filter((f) => fits(f, docsType)) : inPlace
-  const theirs = ofType.filter((f) => whoseFits(f, docsWhose, meId))
+  /* Added to Files, or all — never narrowing a folder's own list. */
+  const ofSource = inFolder ? ofType : ofType.filter((f) => sourceFits(f, docsSource))
+  const theirs = ofSource.filter((f) => whoseFits(f, docsWhose, meId))
   const live = theirs.filter((f) => says(f, docsWords)).sort(byRecent)
   /* The project's folders: the ones here as the list's first rows, pinned
      first and then by name — a type set hides them; words at the top find
@@ -238,7 +258,10 @@ export function filesList({
       }
     : undefined
 
-  const emptyProject =
+  /* Nothing on the top level as it is looked at: an empty project, when
+     every file's list is empty too; otherwise only nothing added to Files
+     yet, said with the chip there to show the rest. */
+  const nothingHere =
     answered &&
     !inBin &&
     !inFolder &&
@@ -248,6 +271,8 @@ export function filesList({
     going.length === 0 &&
     rows.length === 0 &&
     folderList.length === 0
+  const emptyProject = nothingHere && nothingAtAll === true
+  const noneAdded = nothingHere && nothingAtAll === false
   /* Every picture's copy for showing, for a pinned document's page: its
      own, which the page answers beside it, or a row's. */
   const thumbs = new Map(
@@ -382,6 +407,9 @@ export function filesList({
             onType={setDocsType}
             whose={docsWhose}
             onWhose={setDocsWhose}
+            /* Not inside a folder: what is filed there was put there. */
+            source={inFolder ? undefined : docsSource}
+            onSource={inFolder ? undefined : setDocsSource}
             onBin={mayBin ? openBin : undefined}
             nearBin={mayBin ? () => void readBin(projectId).catch(() => {}) : undefined}
           />
@@ -431,6 +459,11 @@ export function filesList({
       {inFolder && path.length > 0 && <FolderPath path={path} onTop={toTop} onOpen={openFolder} drag={canWrite ? kit : undefined} />}
       {inBin && <FolderPath path={[]} onTop={toTop} onOpen={openFolder} here={{ icon: 'trash', name: DOCS.recentlyDeleted }} />}
       {inBin && <RecentlyDeleted projectId={projectId} meId={meId} words={docsWords} onChanged={() => void load()} />}
+      {noneAdded && (
+        <p data-testid="none-added" className="text-base text-ink-3">
+          {DOCS.noneAdded}
+        </p>
+      )}
       {inFolder && folderGone && <p className="text-base text-ink-3">{DOCS.folderGone}</p>}
       {inFolder &&
         answered &&
@@ -482,6 +515,7 @@ export function filesList({
           if (f.origin_type === 'message' && f.origin_room) return doors?.openRoom?.(f.origin_room)
           if (f.origin_type === 'task' && f.origin_id) return onNavigate({ tool: 'tasks', objectId: f.origin_id })
           if (f.origin_type === 'post' && f.origin_id) return onNavigate({ tool: 'posts', objectId: f.origin_id })
+          if (f.origin_type === 'file' && f.origin_id) return onNavigate({ objectId: f.origin_id })
         }}
         onPin={
           canWrite

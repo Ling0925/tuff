@@ -1,10 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
 import { DocMark, washOf, Dialog, FOLDER_TINT, Hairline, Panel, Popover, notALogin, linkField, usePhone } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
 import { Edge, Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
+import { readShownIn } from '../data/shownIn.js'
 import { downloadDoc } from '../data/download.js'
 import { DownloadChoices } from './DownloadChoices.jsx'
 import { useFileView } from './FileView.jsx'
@@ -72,6 +74,9 @@ export type DocRow = {
   origin_task_title?: string | null
   origin_task_key?: string | null
   origin_post_title?: string | null
+  /** The document it was put into, named only to whoever may read it. */
+  origin_doc_title?: string | null
+  origin_doc_number?: number | null
 }
 
 /** Where a file was sent or put, in words — or nothing if it was uploaded here. */
@@ -84,6 +89,7 @@ export function originOf(f: DocRow): string | null {
   if (f.origin_type === 'task' && f.origin_task_title)
     return `${f.origin_task_key ? `${f.origin_task_key}-${f.origin_task_number}` : W.task} ${f.origin_task_title}`
   if (f.origin_type === 'post' && f.origin_post_title) return f.origin_post_title
+  if (f.origin_type === 'file' && f.origin_doc_title) return f.origin_doc_title
   return null
 }
 
@@ -94,6 +100,20 @@ export function originOf(f: DocRow): string | null {
 export type DocsFilter = 'docs' | 'images' | 'uploads' | 'links'
 /** Whose rows: everybody's, the reader's own, or everybody else's. */
 export type DocsWhose = 'recent' | 'mine' | 'shared'
+/**
+ * Which files: what was added to Files itself, or every file, the ones put
+ * into chats, tasks, announcements and documents too.
+ */
+export type DocsSource = 'files' | 'all'
+
+/**
+ * Whether a row is one the choice of files keeps — the server's narrowing,
+ * for rows drawn before it has answered: an upload first put somewhere
+ * else, and filed in no folder since, is only under All files.
+ */
+export function sourceFits(f: DocRow, source: DocsSource): boolean {
+  return source === 'all' || !f.origin_type || f.kind !== 'upload' || Boolean(f.folder_id)
+}
 
 export const isImage = (f: DocRow) => f.kind === 'upload' && (f.content_type ?? '').startsWith('image/')
 export const isPdf = (f: DocRow) => f.kind === 'upload' && f.content_type === 'application/pdf'
@@ -160,19 +180,25 @@ export function byRecent(a: DocRow, b: DocRow): number {
  * `/files` is the top level, a place rather than a default.
  */
 const WHOSE_KEY = (me: string) => `docs-whose:${me}`
-export function readDocsView(me: string): { whose: DocsWhose } {
+/* Added to Files or All files, kept the same way and for the same reason:
+   a way of looking, which a link should not arrive narrowed by. */
+const SOURCE_KEY = (me: string) => `docs-source:${me}`
+export function readDocsView(me: string): { whose: DocsWhose; source: DocsSource } {
   let whose: DocsWhose = 'recent'
+  let source: DocsSource = 'files'
   try {
     const w = localStorage.getItem(WHOSE_KEY(me))
     if (w === 'mine' || w === 'shared') whose = w
+    if (localStorage.getItem(SOURCE_KEY(me)) === 'all') source = 'all'
   } catch {
-    // Private window, blocked storage: everybody's.
+    // Private window, blocked storage: everybody's, added to Files.
   }
-  return { whose }
+  return { whose, source }
 }
-export function keepDocsView(me: string, view: { whose?: DocsWhose }): void {
+export function keepDocsView(me: string, view: { whose?: DocsWhose; source?: DocsSource }): void {
   try {
     if (view.whose) localStorage.setItem(WHOSE_KEY(me), view.whose)
+    if (view.source) localStorage.setItem(SOURCE_KEY(me), view.source)
   } catch {
     // Kept for this visit only.
   }
@@ -200,6 +226,10 @@ const OWNERS: { key: DocsWhose; label: string; icon: IconName }[] = [
   { key: 'recent', label: W.recent, icon: 'clock' },
   { key: 'mine', label: W.mine, icon: 'person' },
   { key: 'shared', label: W.sharedWithMe, icon: 'people' },
+]
+const SOURCES: { key: DocsSource; label: string; icon: IconName }[] = [
+  { key: 'files', label: W.addedToFiles, icon: 'folder' },
+  { key: 'all', label: W.allFiles, icon: 'clip' },
 ]
 
 /** One row of a filter's menu: its glyph, its word, a check when it is the one chosen. */
@@ -313,14 +343,17 @@ function Chip({
  * Files' filters, on its bar left of the magnifier.
  * Type and whose as chips, and Recently Deleted at the foot of the whose
  * menu under a hairline — a place, kept apart from the ways of looking by
- * the line (the author's, 2 December 2026). On a phone the chips fold into
- * one Filter button and a sheet that ends the same way.
+ * the line (the author's, 2 December 2026). Then which files: added to
+ * Files, or all of them, not offered inside a folder. On a phone
+ * the chips fold into one Filter button and a sheet that ends the same way.
  */
 export function FilesFilters({
   type,
   onType,
   whose,
   onWhose,
+  source,
+  onSource,
   onBin,
   nearBin,
 }: {
@@ -328,14 +361,70 @@ export function FilesFilters({
   onType: (t: DocsFilter | null) => void
   whose: DocsWhose
   onWhose: (w: DocsWhose) => void
+  /** Added to Files or all; absent where the chip is not offered — a folder. */
+  source?: DocsSource | undefined
+  onSource?: ((s: DocsSource) => void) | undefined
   /** Opening Recently Deleted; absent for somebody who can delete nothing. */
   onBin?: (() => void) | undefined
   /** The hand is on its door: read it ahead, so it opens whole. */
   nearBin?: (() => void) | undefined
 }) {
   const phone = usePhone()
+  /*
+   * Three chips are wider than two, and the bar beside a project's column
+   * on a laptop, or in a longer language, may not hold them with the name
+   * and the magnifier. Measured, not guessed: the chips' own width against
+   * what the bar has left, and folded into the phone's one Filter button
+   * when they do not fit — before the frame is painted, so nothing is seen
+   * to jump. The chips stay drawn, unseen, to be measured, so folding never
+   * changes the answer and the bar cannot flicker between the two.
+   */
+  const chips = useRef<HTMLDivElement>(null)
+  const [squeezed, setSqueezed] = useState(false)
+  const measured = !phone && Boolean(onSource)
+  useLayoutEffect(() => {
+    const row = chips.current
+    const mine = row?.parentElement
+    const bar = mine?.parentElement
+    if (!measured || !row || !mine || !bar) return
+    const check = () => {
+      const look = getComputedStyle(bar)
+      const others = [...bar.children].filter((c) => c !== mine && c instanceof HTMLElement && c.offsetParent !== null) as HTMLElement[]
+      const gap = Number.parseFloat(look.columnGap) || 0
+      const room =
+        bar.clientWidth -
+        (Number.parseFloat(look.paddingLeft) || 0) -
+        (Number.parseFloat(look.paddingRight) || 0) -
+        others.reduce((sum, c) => sum + Math.max(c.offsetWidth, c.scrollWidth), 0) -
+        gap * others.length
+      const fold = row.scrollWidth > room
+      flushSync(() => setSqueezed(fold))
+    }
+    check()
+    const seen = new ResizeObserver(check)
+    seen.observe(bar)
+    seen.observe(row)
+    /* The name and the magnifier too: the field opening takes room. */
+    for (const c of bar.children) if (c !== mine) seen.observe(c)
+    return () => seen.disconnect()
+  }, [measured])
   const typeNow = TYPES.find((t) => t.key === type) ?? null
   const ownerNow = OWNERS.find((o) => o.key === whose) ?? OWNERS[0]!
+  const sourceNow = SOURCES.find((o) => o.key === source) ?? SOURCES[0]!
+  const sourceMenu = (close: () => void) =>
+    SOURCES.map((o) => (
+      <Pick
+        key={o.key}
+        icon={o.icon}
+        label={o.label}
+        on={o.key === sourceNow.key}
+        attrs={{ 'data-files-source': o.key }}
+        onPick={() => {
+          close()
+          onSource?.(o.key)
+        }}
+      />
+    ))
   const typeMenu = (close: () => void) => (
     <>
       <Pick
@@ -405,55 +494,72 @@ export function FilesFilters({
       </>
     )
 
-  if (phone) {
-    /* One button, the sheet holding both questions and the bin: two chips
-       with their words and the bin's door do not fit 343 points. */
-    const count = (type ? 1 : 0) + (whose !== 'recent' ? 1 : 0)
+  /* One button, the sheet holding both questions and the bin: two chips
+     with their words and the bin's door do not fit 343 points. */
+  const count = (type ? 1 : 0) + (whose !== 'recent' ? 1 : 0) + (onSource && source === 'all' ? 1 : 0)
+  const oneButton = (
+    <Popover
+      shape="bare"
+      fit
+      testId="files-filter"
+      said={W.filters}
+      label={
+        <span
+          data-control
+          data-chip-set={count > 0 || undefined}
+          className={`flex h-8 items-center gap-2 rounded-full px-3 text-base ${count ? 'bg-accent-soft text-accent' : 'bg-track text-ink'}`}
+        >
+          <Icon name="sliders" size={16} />
+          {W.filter}
+          {count > 0 && <span className="tabular-nums">{`· ${count}`}</span>}
+        </span>
+      }
+    >
+      {(close) => (
+        <div data-testid="files-filter-sheet" className="flex flex-col pb-4">
+          <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.type}</span>
+          <div role="menu" data-menu>
+            {typeMenu(close)}
+          </div>
+          <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+          <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.whose}</span>
+          <div role="menu" data-menu>
+            {whoseMenu(close)}
+          </div>
+          {onSource && (
+            <>
+              <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
+              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.show}</span>
+              <div role="menu" data-menu>
+                {sourceMenu(close)}
+              </div>
+            </>
+          )}
+          {binEntry(close)}
+        </div>
+      )}
+    </Popover>
+  )
+  if (phone)
     return (
       <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
-        <Popover
-          shape="bare"
-          fit
-          testId="files-filter"
-          said={W.filters}
-          label={
-            <span
-              data-control
-              data-chip-set={count > 0 || undefined}
-              className={`flex h-8 items-center gap-2 rounded-full px-3 text-base ${count ? 'bg-accent-soft text-accent' : 'bg-track text-ink'}`}
-            >
-              <Icon name="sliders" size={16} />
-              {W.filter}
-              {count > 0 && <span className="tabular-nums">{`· ${count}`}</span>}
-            </span>
-          }
-        >
-          {(close) => (
-            <div data-testid="files-filter-sheet" className="flex flex-col pb-4">
-              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.type}</span>
-              <div role="menu" data-menu>
-                {typeMenu(close)}
-              </div>
-              <span aria-hidden className="mx-4 my-2 block h-px bg-line" />
-              <span className="px-4 pt-2 pb-1 text-sm text-ink-3">{W.whose}</span>
-              <div role="menu" data-menu>
-                {whoseMenu(close)}
-              </div>
-              {binEntry(close)}
-            </div>
-          )}
-        </Popover>
+        {oneButton}
       </div>
     )
-  }
 
-  return (
+  const row = (
     /*
-     * One row: the two chips. `shrink-0`: in a
+     * One row: the chips. `shrink-0`: in a
      * column that scrolls, a row that may shrink gives its height up to the
-     * list under it.
+     * list under it. Folded, it stays unseen and takes no room, to be
+     * measured.
      */
-    <div data-testid="docs-filter" className="flex shrink-0 items-center gap-2">
+    <div
+      ref={chips}
+      aria-hidden={(measured && squeezed) || undefined}
+      inert={(measured && squeezed) || undefined}
+      className={`flex shrink-0 items-center gap-2 ${measured && squeezed ? 'invisible absolute top-0 right-0' : ''}`}
+    >
       <Chip
         testId="files-type"
         said={typeNow ? `${W.type}: ${typeNow.label}` : W.type}
@@ -489,6 +595,30 @@ export function FilesFilters({
           </div>
         )}
       </Chip>
+      {onSource && (
+        <Chip
+          testId="files-source"
+          said={`${W.show}: ${sourceNow.label}`}
+          words={SOURCES.map((o) => o.label)}
+          now={sourceNow.label}
+          set={sourceNow.key === 'all'}
+          onClear={() => onSource('files')}
+          clearSaid={W.clearSource}
+          attrs={{ 'data-source': sourceNow.key }}
+        >
+          {(close) => (
+            <div role="menu" data-menu className="py-1">
+              {sourceMenu(close)}
+            </div>
+          )}
+        </Chip>
+      )}
+    </div>
+  )
+  return (
+    <div data-testid="docs-filter" className="relative flex shrink-0 items-center gap-2">
+      {row}
+      {measured && squeezed && oneButton}
     </div>
   )
 }
@@ -856,7 +986,12 @@ export function DocsRows({
                         when instead; an upload keeps what it is and its size. */}
                     {f.kind === 'document'
                       ? [f.author_name, f.updated_at ? W.updated(ago(f.updated_at)) : what(f)].filter(Boolean).join(' · ')
-                      : `${what(f)}${f.author_name && f.kind !== 'folder' ? ` · ${f.author_name}` : ''}`}
+                      : what(f)}
+                    {/* On a phone, where it came from says more than who:
+                        the author steps aside for it. */}
+                    {f.kind !== 'document' && f.author_name && f.kind !== 'folder' && (
+                      <span className={originOf(f) ? 'max-[639px]:hidden' : undefined}>{` · ${f.author_name}`}</span>
+                    )}
                     {f.template_at ? <span data-file-template>{` · ${DOC_TEMPLATE.template}`}</span> : null}
                     {f.for_agents ? (
                       <span
@@ -1002,6 +1137,10 @@ export function DocsRows({
                                 close()
                                 onDelete(f)
                               }}
+                              /* Where it is shown, read while the hand is on
+                                 it, so the press asks at once. */
+                              onPointerEnter={() => f.kind === 'upload' && void readShownIn(f.id).catch(() => {})}
+                              onFocus={() => f.kind === 'upload' && void readShownIn(f.id).catch(() => {})}
                               className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
                               style={{ height: 'var(--row-h)' }}
                             >

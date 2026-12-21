@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { readShownIn } from '../data/shownIn.js'
 import { HEADS, MAKE, MORE } from '../data/words.js'
 import { api, untilAnswered } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
@@ -135,7 +136,7 @@ export function FileDetail({
   /** Whether one by this author is the reader's to delete — your own, or `file.delete`. */
   mayDelete?: (authorId: string | undefined) => boolean
   /** Deleting it: the project takes it off the list and offers it back. */
-  onDelete?: (f: { id: string; name: string }) => void
+  onDelete?: (f: { id: string; name: string; upload?: boolean }) => void
   /** The project's handle, for a task made from a line. */
   projectKey?: string | null
   /** `task.create` on this project. */
@@ -1060,8 +1061,12 @@ export function FileDetail({
                           data-testid="delete-file"
                           onClick={() => {
                             close()
-                            onDelete({ id: file.id, name: file.name })
+                            onDelete({ id: file.id, name: file.name, upload: Boolean(file.upload) })
                           }}
+                          /* Where it is shown, read while the hand is on it:
+                             the press asks first when a body shows it. */
+                          onPointerEnter={() => file.upload && void readShownIn(file.id).catch(() => {})}
+                          onFocus={() => file.upload && void readShownIn(file.id).catch(() => {})}
                           className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
                           style={{ height: 'var(--row-h)' }}
                         >

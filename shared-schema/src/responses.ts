@@ -2301,6 +2301,9 @@ export const FileInList = z.object({
   origin_post_title: z.string().nullable().optional(),
   /** The project the room it was first put in belongs to, by its address. */
   origin_room_project_slug: z.string().nullable().optional(),
+  /** The document it was put into (`origin_type` `file`), its name and number — null where that document is not the reader's to read or is deleted; absent from a server before it. */
+  origin_doc_title: z.string().nullable().optional(),
+  origin_doc_number: z.number().int().nullable().optional(),
   thumb_url: SignedLink.nullable().optional(),
   /** Shared to the web. */
   is_public: z.boolean().optional(),
@@ -2362,6 +2365,27 @@ export const FilesInProject = z.object({
   kinds: z.array(z.string()).optional(),
   /** Asked with `folder=<id>`: the folder these rows are in. Absent otherwise. */
   folder: FolderPlace.optional(),
+})
+
+/** A document, task or announcement whose body shows a file. */
+export const FileShownPlace = z.object({
+  /** `file` (a written document), `task` or `post`. */
+  type: z.string(),
+  id: Uuid,
+  /** A document's or a task's number; null for an announcement. */
+  number: z.number().int().nullable().optional(),
+  /** A task's project key, for its handle; null otherwise. */
+  key: z.string().nullable().optional(),
+  title: z.string(),
+})
+/**
+ * Where a file is shown — `GET /api/files/:id/shown-in`: the places of its
+ * project whose body shows it that the asker may read, documents first, at
+ * most twenty, `more` when there are others the asker may read.
+ */
+export const FileShownIn = z.object({
+  places: z.array(FileShownPlace),
+  more: z.boolean(),
 })
 
 /**

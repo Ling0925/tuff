@@ -93,6 +93,7 @@ sure. A language after these adds its column here before its words.
 | Announcements · Announcement · Post (verb) | Annonces · Annonce · Publier | Comunicados · Comunicado · Publicar | Anuncios · Anuncio · Publicar | Microsoft | to be read by the reviewer | Microsoft Teams |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | Fichiers · Documents · Images · Importations · Liens | Arquivos · Documentos · Imagens · Uploads · Links | Archivos · Documentos · Imágenes · Subidas · Enlaces | Google Drive, Slack | Google Drive | Google Drive |
 | Recent · My documents · Shared with me | Récents · Mes documents · Partagés avec moi | Recentes · Meus documentos · Compartilhados comigo | Recientes · Mis documentos · Compartidos conmigo | Google Drive | Google Drive | Google Drive |
+| Added to Files · All files (Files' third chip) | Ajoutés à Fichiers · Tous les fichiers | Adicionados a Arquivos · Todos os arquivos | Añadidos a Archivos · Todos los archivos | Dropbox, Slack (All files) | Dropbox | Dropbox |
 | Type · All types · Filter (Files' filters) | Type · Tous les types · Filtrer | Tipo · Todos os tipos · Filtrar | Tipo · Todos los tipos · Filtrar | Google Drive | Google Drive | Google Drive |
 | Move to… · Moved to Brand | Déplacer vers… · Déplacé vers Brand | Mover para… · Movido para Brand | Mover a… · Movido a Brand | Google Drive | Google Drive | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | Suppressions récentes · Il reste 30 jours | Apagados recentemente · Faltam 30 dias | Eliminados recientemente · Quedan 30 días | Apple (Files, Photos, Notes) | Apple (Arquivos, Fotos, Notas) | Apple |
@@ -176,6 +177,7 @@ Portuguese and Spanish, these wait for a native speaker's reading.
 | Announcements · Announcement · Post (verb) | Pengumuman · Pengumuman · Posting | 공지 · 공지 · 게시 | 公告 · 公告 · 发布 | 公告 · 公告 · 發布 | Microsoft Teams, DingTalk, Naver Works |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | File · Dokumen · Gambar · Unggahan · Tautan | 파일 · 문서 · 이미지 · 업로드 · 링크 | 文件 · 文档 · 图片 · 上传 · 链接 | 檔案 · 文件 · 圖片 · 上傳 · 連結 | Google Drive |
 | Recent · My documents · Shared with me | Terbaru · Dokumen saya · Dibagikan kepada saya | 최근 · 내 문서 · 나와 공유됨 | 最近 · 我的文档 · 与我共享 | 最近 · 我的文件 · 與我共用 | Google Drive |
+| Added to Files · All files (Files' third chip) | Ditambahkan ke File · Semua file | 파일에 추가된 항목 · 모든 파일 | 已添加到文件 · 所有文件 | 已新增到檔案 · 所有檔案 | Dropbox, Slack |
 | Type · All types · Filter (Files' filters) | Jenis · Semua jenis · Filter | 유형 · 모든 유형 · 필터 | 类型 · 所有类型 · 筛选 | 類型 · 所有類型 · 篩選 | Google Drive |
 | Move to… · Moved to Brand | Pindahkan ke… · Dipindahkan ke Brand | 이동… · Brand(으)로 이동함 | 移动到… · 已移动到 Brand | 移至… · 已移至 Brand | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | Baru dihapus · Sisa 30 hari | 최근 삭제된 항목 · 30일 남음 | 最近删除 · 剩余 30 天 | 最近刪除 · 剩下 30 天 | Apple (Files, Photos, Notes) |
@@ -336,6 +338,7 @@ Asana and Telegram decided.
 | Announcements · Announcement · Post (verb) | Annunci · Annuncio · Pubblica | Объявления · Объявление · Опубликовать | Оголошення · Оголошення · Опублікувати | Duyurular · Duyuru · Yayınla |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | File · Documenti · Immagini · Caricati · Link | Файлы · Документы · Изображения · Загруженные · Ссылки | Файли · Документи · Зображення · Завантажені · Посилання | Dosyalar · Belgeler · Görseller · Yüklenenler · Bağlantılar |
 | Recent · My documents · Shared with me | Recenti · I miei documenti · Condivisi con me | Недавние · Мои документы · Доступные мне | Нещодавні · Мої документи · Доступні мені | Son kullanılanlar · Belgelerim · Benimle paylaşılanlar |
+| Added to Files · All files (Files' third chip) | Aggiunti a File · Tutti i file | Добавленные в Файлы · Все файлы | Додані у Файли · Усі файли | Dosyalar’a eklenenler · Tüm dosyalar |
 | Type · All types · Filter (Files' filters) | Tipo · Tutti i tipi · Filtra | Тип · Все типы · Фильтр | Тип · Усі типи · Фільтр | Tür · Tüm türler · Filtrele |
 | Move to… · Moved to Brand | Sposta in… · Spostato in Brand | Переместить в… · Перемещено в «Brand» | Перемістити до… · Переміщено до «Brand» | Taşı… · Taşındı: Brand |
 | Recently Deleted (a project's Files) · 30 days left | Eliminati di recente · Mancano 30 giorni | Недавно удалённые · Осталось 30 дней | Нещодавно видалені · Залишилося 30 днів | Son silinenler · 30 gün kaldı |
@@ -596,6 +599,7 @@ coined one. Like the others, it waits for a native speaker's reading.
 | Announcements · Announcement · Post (verb) | Հայտարարություններ · Հայտարարություն · Հրապարակել | Facebook |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | Ֆայլեր · Փաստաթղթեր · Պատկերներ · Վերբեռնումներ · Հղումներ | Google Drive |
 | Recent · My documents · Shared with me | Վերջինները · Իմ փաստաթղթերը · Ինձ հետ կիսված | Google Drive |
+| Added to Files · All files (Files' third chip) | Ավելացված Ֆայլերում · Բոլոր ֆայլերը | Dropbox |
 | Type · All types · Filter (Files' filters) | Տեսակ · Բոլոր տեսակները · Զտել | Google Drive |
 | Move to… · Moved to Brand | Տեղափոխել… · Տեղափոխվեց «Brand» | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | Վերջերս ջնջված · Մնաց 30 օր | Apple |
@@ -732,6 +736,7 @@ it waits for a native speaker's reading.
 | Announcements · Announcement · Post (verb) | Ogłoszenia · Ogłoszenie · Opublikuj | Microsoft Teams |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | Pliki · Dokumenty · Obrazy · Przesłane · Linki | Google Drive |
 | Recent · My documents · Shared with me | Ostatnie · Moje dokumenty · Udostępnione dla mnie | Google Drive |
+| Added to Files · All files (Files' third chip) | Dodane do Plików · Wszystkie pliki | Dropbox |
 | Type · All types · Filter (Files' filters) | Typ · Wszystkie typy · Filtruj | Google Drive |
 | Move to… · Moved to Brand | Przenieś do… · Przeniesiono do „Brand” | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | Ostatnio usunięte · Zostało 30 dni | Apple |
@@ -867,6 +872,7 @@ others, it waits for a native speaker's reading.
 | Announcements · Announcement · Post (verb) | घोषणाएं · घोषणा · पोस्ट करें | Google Classroom |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | फ़ाइलें · दस्तावेज़ · इमेज · अपलोड · लिंक | Google Drive |
 | Recent · My documents · Shared with me | हाल ही के · मेरे दस्तावेज़ · मेरे साथ शेयर किए गए | Google Drive |
+| Added to Files · All files (Files' third chip) | फ़ाइलों में जोड़ी गईं · सभी फ़ाइलें | Dropbox |
 | Type · All types · Filter (Files' filters) | टाइप · सभी टाइप · फ़िल्टर करें | Google Drive |
 | Move to… · Moved to Brand | इसमें ले जाएं… · Brand में ले जाया गया | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | हाल ही में मिटाए गए · 30 दिन बाकी | Apple, Google Photos |
@@ -1014,6 +1020,7 @@ native speaker's reading.
 | Announcements · Announcement · Post (verb) | お知らせ · お知らせ · 投稿 | Microsoft Teams |
 | Files (the tab) · Docs · Images · Uploads · Links (its types) | ファイル · ドキュメント · 画像 · アップロード · リンク | Google Drive |
 | Recent · My documents · Shared with me | 最近 · マイドキュメント · 共有アイテム | Google Drive |
+| Added to Files · All files (Files' third chip) | ファイルに追加したもの · すべてのファイル | Dropbox |
 | Type · All types · Filter (Files' filters) | 種類 · すべての種類 · 絞り込み | Google Drive |
 | Move to… · Moved to Brand | 移動… · 「Brand」に移動しました | Google Drive |
 | Recently Deleted (a project's Files) · 30 days left | 最近削除した項目 · 残り30日 | Apple |

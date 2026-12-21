@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { pickType, add, close, drawnWhole, login, make, openProject, settleThenReload } from './helpers.js'
+import { pickSource, pickType, add, close, drawnWhole, login, make, openProject, settleThenReload } from './helpers.js'
 
 async function openChat(page: Page) {
   await login(page)
@@ -1077,7 +1077,10 @@ test('a file sent in a room says in Docs where it was sent, and opens that room'
   await field.press('Enter')
   await expect(page.locator('[data-history] [data-attachment]').filter({ hasText: name })).toHaveCount(1, { timeout: 20_000 })
   await page.getByTestId('tool-files').click()
-  /* A text file is an upload: under Uploads, wherever it is filed. */
+  /* Sent in a room, it is under All files
+     — and a text file is an upload: under Uploads,
+     wherever it is filed. */
+  await pickSource(page, 'all')
   await pickType(page, 'uploads')
   const row = page.locator('[data-file]').filter({ hasText: name })
   await expect(row.locator('[data-file-origin="message"]')).toContainText('#acme-rebrand-', { timeout: 15_000 })

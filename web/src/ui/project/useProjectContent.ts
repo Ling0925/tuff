@@ -11,6 +11,7 @@ import { fileGone } from '../FileDetail.jsx'
 import {
   type DocRow,
   type DocsFilter,
+  type DocsSource,
   type DocsWhose,
   type Going,
   byRecent,
@@ -64,16 +65,21 @@ const DEEPEST = 500
  * (`all`, for a type or words set at the top), or one folder (`folder:<id>`).
  */
 type Where = 'top' | 'all' | `folder:${string}`
-const filesAt = (projectId: string, where: Where, type: DocsFilter | null, whose: DocsWhose, rest: string) => {
+/* Added to Files narrows the top level and the whole project, never a
+   folder: what is filed in one was put there. */
+const addedOnly = (where: Where, source: DocsSource) => source === 'files' && !where.startsWith('folder:')
+const filesAt = (projectId: string, where: Where, type: DocsFilter | null, whose: DocsWhose, source: DocsSource, rest: string) => {
   const asked = [
     where === 'top' ? 'folder=top' : where === 'all' ? '' : `folder=${where.slice('folder:'.length)}`,
     type ? `kind=${type}` : '',
     WHOSE_ASKED[whose],
+    addedOnly(where, source) ? 'origin=files' : '',
     rest.replace(/^&/, ''),
   ]
   return `/projects/${projectId}/files?${asked.filter(Boolean).join('&')}`
 }
-const viewOf = (where: Where, type: DocsFilter | null, whose: DocsWhose) => `${where}|${type ?? '*'}|${whose}`
+const viewOf = (where: Where, type: DocsFilter | null, whose: DocsWhose, source: DocsSource) =>
+  `${where}|${type ?? '*'}|${whose}${addedOnly(where, source) ? '|added' : ''}`
 /* Where each project's Files list was last, for a file closed to go back
    to: its own address names only the file. */
 const lastList = new Map<string, { kind: string | null; type: DocsFilter | null }>()
@@ -137,6 +143,11 @@ export function useProjectContent({
     (FILE_TYPES as readonly string[]).includes(t ?? '') ? (t as DocsFilter) : null
   const docsType: DocsFilter | null = inBin ? null : (oldKind ?? asType(type))
   const docsWhose = docsView.whose
+  const docsSource = docsView.source
+  const setDocsSource = (source: DocsSource) => {
+    setDocsView((v) => ({ ...v, source }))
+    keepDocsView(meId, { source })
+  }
   const setDocsType = (next: DocsFilter | null) => onNavigate(inBin ? { kind: null, type: next } : { type: next })
   const setDocsWhose = (whose: DocsWhose) => {
     setDocsView((v) => ({ ...v, whose }))
@@ -214,24 +225,38 @@ export function useProjectContent({
   /* Which list is on the screen: a folder's, the top level's, or — a type
      set at the top — the whole project's of that type. */
   const where: Where = inFolder ? `folder:${folderId ?? `#${folderNumber}`}` : docsType ? 'all' : 'top'
-  const viewKey = viewOf(where, docsType, docsWhose)
+  const viewKey = viewOf(where, docsType, docsWhose, docsSource)
   const listAt = useCallback(
-    (rest: string) => filesAt(project.id, where, docsType, docsWhose, rest),
-    [project.id, where, docsType, docsWhose],
+    (rest: string) => filesAt(project.id, where, docsType, docsWhose, docsSource, rest),
+    [project.id, where, docsType, docsWhose, docsSource],
   )
   /* Words at the top level find files in every folder — the whole project,
      as Drive's search box does; in a folder, that folder. */
   const findAt = useCallback(
-    (rest: string) => filesAt(project.id, where === 'top' ? 'all' : where, docsType, docsWhose, rest),
-    [project.id, where, docsType, docsWhose],
+    (rest: string) => filesAt(project.id, where === 'top' ? 'all' : where, docsType, docsWhose, docsSource, rest),
+    [project.id, where, docsType, docsWhose, docsSource],
   )
   const view = held.views[viewKey]
   /* A list not read yet draws what the same place and type held for
      another whose — the screen narrows it to this one on the device —
-     until its own answer comes: rows that are true, never an empty claim. */
+     until its own answer comes: rows that are true, never an empty claim.
+     Every file's list stands in for what was added to Files, which it
+     holds, and not the other way round. */
   const standIn = view
     ? null
-    : (['recent', 'mine', 'shared'] as const).map((w) => held.views[viewOf(where, docsType, w)]).find((v) => v !== undefined)
+    : (['recent', 'mine', 'shared'] as const)
+        .flatMap((w) =>
+          docsSource === 'files'
+            ? [viewOf(where, docsType, w, 'files'), viewOf(where, docsType, w, 'all')]
+            : [viewOf(where, docsType, w, 'all')],
+        )
+        .map((k) => held.views[k])
+        .find((v) => v !== undefined)
+  /* Whether the project has any file at all, added to Files or not — the
+     top level's list of every file, read beside the one on the screen —
+     so an empty list of what was added is told from an empty project. */
+  const everyFile = held.views[viewOf('top', null, docsWhose, 'all')]
+  const nothingAtAll = docsSource === 'all' ? true : everyFile ? everyFile.rows.length === 0 && !everyFile.next : null
   /* Rows drawn before the server has them — a link just added — in no
      list until it is read again with them, and on top of whichever is open:
      the screen's narrowing puts each under its own kind. */
@@ -310,10 +335,10 @@ export function useProjectContent({
 
   /** A list's first page, kept, unless it is held already. */
   const readFirst = useCallback(
-    async (at: Where, type: DocsFilter | null, whose: DocsWhose): Promise<FilesPage | null> => {
-      const key = viewOf(at, type, whose)
+    async (at: Where, type: DocsFilter | null, whose: DocsWhose, source: DocsSource): Promise<FilesPage | null> => {
+      const key = viewOf(at, type, whose, source)
       if (heldNow.current.views[key]) return null
-      const got = await api<FilesPage>(filesAt(project.id, at, type, whose, `&limit=${PAGE}`))
+      const got = await api<FilesPage>(filesAt(project.id, at, type, whose, source, `&limit=${PAGE}`))
       keep(got.files, project.id, 'file')
       keepHeld((h) =>
         h.views[key]
@@ -330,11 +355,15 @@ export function useProjectContent({
   useEffect(() => {
     if (shown !== 'files' || !viewHeld || inFolder || inBin) return
     const soon = setTimeout(() => {
-      for (const k of KINDS) if (k !== docsType) void readFirst('all', k, docsWhose).catch(() => {})
-      if (docsType) void readFirst('top', null, docsWhose).catch(() => {})
+      for (const k of KINDS) if (k !== docsType) void readFirst('all', k, docsWhose, docsSource).catch(() => {})
+      if (docsType) void readFirst('top', null, docsWhose, docsSource).catch(() => {})
+      /* And the other choice of files at the top level, so the chip turned
+         opens whole — and an empty list of what was added is told from an
+         empty project. */
+      void readFirst('top', null, docsWhose, docsSource === 'files' ? 'all' : 'files').catch(() => {})
     }, 250)
     return () => clearTimeout(soon)
-  }, [shown, viewHeld, docsType, docsWhose, readFirst, inFolder, inBin])
+  }, [shown, viewHeld, docsType, docsWhose, docsSource, readFirst, inFolder, inBin])
 
   /*
    * Find — `docs/specs/find.md`. The words narrow what is held at once, on
@@ -448,7 +477,7 @@ export function useProjectContent({
       if (project.tools.includes('files') && shown !== 'files') {
         /* The list Files opens on: the top level, by whose last chosen here. */
         jobs.push(
-          readFirst('top', null, docsView.whose)
+          readFirst('top', null, docsView.whose, docsView.source)
             .then((r) => {
               /* Its pictures decoded before Files is opened — `holdPictures`. */
               if (alive && r) holdPictures(r.files.map((f) => f.thumb_url))
@@ -849,10 +878,10 @@ export function useProjectContent({
      drops it — and whose as it is. */
   const nearFolder = useCallback(
     (id: string) => {
-      const key = viewOf(`folder:${id}`, null, docsWhose)
+      const key = viewOf(`folder:${id}`, null, docsWhose, 'all')
       if (id.startsWith('pending:') || heldNow.current.views[key] || readingAhead.current.has(key)) return
       readingAhead.current.add(key)
-      void api<FilesPage>(filesAt(project.id, `folder:${id}`, null, docsWhose, `&limit=${PAGE}`))
+      void api<FilesPage>(filesAt(project.id, `folder:${id}`, null, docsWhose, 'all', `&limit=${PAGE}`))
         .finally(() => readingAhead.current.delete(key))
         .then((got) => {
           keep(got.files, project.id, 'file')
@@ -910,6 +939,9 @@ export function useProjectContent({
     setDocsType,
     docsWhose,
     setDocsWhose,
+    docsSource,
+    setDocsSource,
+    nothingAtAll,
     inBin,
     openBin,
     docsWords,

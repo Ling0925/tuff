@@ -397,6 +397,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   FolderStep: S.FolderStep,
   FolderPlace: S.FolderPlace,
   FilesInProject: S.FilesInProject,
+  // Where a file is shown, asked before it is deleted.
+  FileShownPlace: S.FileShownPlace,
+  FileShownIn: S.FileShownIn,
   DeletedFile: S.DeletedFile,
   DeletedFilesPage: S.DeletedFilesPage,
   FileInDetail: S.FileInDetail,

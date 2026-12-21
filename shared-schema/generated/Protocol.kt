@@ -270,6 +270,12 @@ data class Contract (
     @SerialName("FileRead")
     val fileRead: FileRead? = null,
 
+    @SerialName("FileShownIn")
+    val fileShownIn: FileShownIn? = null,
+
+    @SerialName("FileShownPlace")
+    val fileShownPlace: FileShownPlace? = null,
+
     @SerialName("FilesInProject")
     val filesInProject: FilesInProject? = null,
 
@@ -3078,6 +3084,12 @@ data class FileInList (
     val name: String,
     val number: Long? = null,
 
+    @SerialName("origin_doc_number")
+    val originDocNumber: Long? = null,
+
+    @SerialName("origin_doc_title")
+    val originDocTitle: String? = null,
+
     @SerialName("origin_id")
     val originID: String? = null,
 
@@ -3165,6 +3177,21 @@ data class FileRead (
     val commentsEarlier: String? = null,
 
     val file: FileInDetail
+)
+
+@Serializable
+data class FileShownIn (
+    val more: Boolean,
+    val places: List<FileShownPlace>
+)
+
+@Serializable
+data class FileShownPlace (
+    val id: String,
+    val key: String? = null,
+    val number: Long? = null,
+    val title: String,
+    val type: String
 )
 
 @Serializable

@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib'
 import { test, expect, type Page } from '@playwright/test'
-import { add, drawnWhole, login, openProject, pickType } from './helpers.js'
+import { add, drawnWhole, login, openProject, pickSource, pickType } from './helpers.js'
 
 /**
  * Files: one list with a Type filter and whose, pictures large, a
@@ -390,4 +390,115 @@ test('a document named and opened again at once keeps its name, and a click into
   expect(renames).toEqual([])
   await page.reload()
   await expect(page.getByTestId('file-name')).toHaveValue(name, { timeout: 15_000 })
+})
+
+/*
+ * A guide's screenshots are the guide's, not rows of Files of their
+ * own. Files shows what was added to it, a chip shows every file and says
+ * where each came from, the choice is kept on the device, and deleting a
+ * picture a document shows says so first;
+ */
+test('a picture pasted into a document is not a row until All files, says where it is, and asks before it goes', async ({ page }) => {
+  await openFiles(page)
+  const stamp = Date.now()
+  const guide = `Guide ${stamp}`
+  const shotName = `step-${stamp}.png`
+  await add(page, 'new-document', guide)
+
+  /* Into the document, and a screenshot pasted into its body, as from the clipboard. */
+  await page.locator('[data-file]').filter({ hasText: guide }).first().click()
+  await expect(page.getByTestId('file-name')).toHaveValue(guide, { timeout: 15_000 })
+  const body = page.locator('.prose-body .ProseMirror').first()
+  await body.click()
+  const sent = page.waitForResponse((r) => r.url().includes('/uploads?into=') && r.request().method() === 'POST')
+  await page.evaluate(
+    ([b64, name]) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], name, { type: 'image/png' }))
+      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    },
+    [solid(64, 40, [220, 90, 40]).toString('base64'), shotName] as const,
+  )
+  const up = await sent
+  expect(up.status()).toBe(201)
+  const shotId = ((await up.json()) as { id: string }).id
+  /* Kept in the body: the server says the document shows it. */
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (id) => {
+          const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+          const r = await fetch(`/api/files/${id}/shown-in`, {
+            headers: { 'x-api-version': '1', authorization: `Bearer ${s.access_token}` },
+          })
+          return ((await r.json()) as { places?: unknown[] }).places?.length ?? 0
+        }, shotId),
+      { timeout: 15_000 },
+    )
+    .toBe(1)
+
+  /* Back to Files: the guide is a row, its screenshot is not. */
+  await page.goBack()
+  const guideRow = page.locator('[data-file]').filter({ hasText: guide })
+  const shotRow = page.locator('[data-file]').filter({ hasText: shotName })
+  await expect(guideRow).toHaveCount(1, { timeout: 15_000 })
+  await expect(shotRow).toHaveCount(0)
+  const chip = page.getByTestId('files-source')
+  await expect(chip.locator('[data-source="files"]')).toBeVisible()
+  const wide = (await chip.boundingBox())!.width
+  const heights = await drawnWhole(page, '[role="menu"]:has([data-files-source])', () => chip.click())
+  expect(heights).toHaveLength(1)
+  await expect(page.locator('[data-files-source]')).toHaveText(['Added to Files', 'All files'])
+  await expect(page.locator('[data-files-source="files"]')).toHaveAttribute('aria-checked', 'true')
+  await page.locator('[data-files-source="all"]').click()
+
+  /* All files: the screenshot, saying the document it is in, at the chip's width. */
+  await expect(shotRow).toHaveCount(1, { timeout: 15_000 })
+  await expect(shotRow.locator('[data-file-origin="file"]')).toHaveText(guide)
+  await expect(chip.locator('[data-chip-set]')).toBeVisible()
+  expect((await chip.boundingBox())!.width).toBe(wide)
+  /* Kept on the device, not in the address. */
+  await expect(page).toHaveURL(/\/files$/)
+  await page.reload()
+  await expect(chip.locator('[data-source="all"]')).toBeVisible({ timeout: 15_000 })
+  await expect(shotRow).toHaveCount(1, { timeout: 15_000 })
+
+  /* On a phone, where it came from is still said on its row. */
+  await page.setViewportSize({ width: 375, height: 760 })
+  await expect(shotRow.locator('[data-file-origin="file"]')).toBeVisible()
+  await expect(page.getByTestId('files-filter').locator('[data-chip-set]')).toContainText('1')
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  /* Deleting it asks first, naming the document; Cancel keeps it. */
+  const deletes: string[] = []
+  page.on('request', (r) => r.method() === 'DELETE' && deletes.push(r.url()))
+  const openMenu = async () => {
+    await expect(shotRow.getByTestId('file-row-menu')).toBeVisible({ timeout: 15_000 })
+    await shotRow.hover()
+    await shotRow.getByTestId('file-row-menu').click()
+    await page.getByTestId('delete-file-row').hover()
+    await page.getByTestId('delete-file-row').click()
+  }
+  await openMenu()
+  const ask = page.getByTestId('delete-shown-file')
+  await expect(ask).toBeVisible({ timeout: 15_000 })
+  await expect(ask.getByTestId('shown-in')).toContainText(guide)
+  await expect(ask).toContainText('Recently Deleted')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(shotRow).toHaveCount(1)
+  expect(deletes).toEqual([])
+
+  /* Deleted, it goes, with Undo at the foot. */
+  await openMenu()
+  await expect(ask).toBeVisible({ timeout: 15_000 })
+  const deleted = page.waitForResponse((r) => /\/api\/files\/[^/]+$/.test(r.url()) && r.request().method() === 'DELETE')
+  await page.getByTestId('delete-shown-confirm').click()
+  expect((await deleted).status()).toBe(200)
+  await expect(shotRow).toHaveCount(0)
+
+  /* And back to what was added to Files, by the chip's menu. */
+  await pickSource(page, 'files')
+  await expect(page.locator('[data-file]').filter({ hasText: guide })).toHaveCount(1)
 })

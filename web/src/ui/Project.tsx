@@ -221,6 +221,9 @@ export function Project({
     setDocsType,
     docsWhose,
     setDocsWhose,
+    docsSource,
+    setDocsSource,
+    nothingAtAll,
     inBin,
     openBin,
     docsWords,
@@ -555,12 +558,12 @@ export function Project({
                 canWrite={canWrite}
                 canEditAny={can.includes('content.edit.said')}
                 mayDelete={mayDeleteFile}
-                onDelete={(f) => {
+                onDelete={(f) =>
                   /* Back to the list it was in, which no longer has it,
-                     with the way to take it back at the foot. */
-                  backToList()
-                  docDeletes.remove(f)
-                }}
+                     with the way to take it back at the foot — once it
+                     goes: a file a body shows is asked about first. */
+                  void docDeletes.remove(f, { then: backToList })
+                }
                 /* Back to the place it was opened from — a folder, a type
                    — which its own address does not name. */
                 onClose={backToList}
@@ -588,6 +591,9 @@ export function Project({
               setDocsType,
               docsWhose,
               setDocsWhose,
+              docsSource,
+              setDocsSource,
+              nothingAtAll,
               inBin,
               openBin,
               projectId: project.id,
