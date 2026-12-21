@@ -13,4 +13,12 @@ export const MY_TASKS: Words<typeof en.MY_TASKS> = {
   noneSubscribedBody: 'Obserwujesz zadania, które tworzysz lub komentujesz, i pojawiają się one tutaj.',
   noActivity: 'Nie ma jeszcze aktywności',
   noActivityBody: 'Tutaj pojawiają się zadania, które tworzysz, zmieniasz, kończysz lub komentujesz — od najnowszych.',
+  dueAll: 'Wszystkie',
+  dueToday: 'Dzisiaj',
+  dueWeek: 'Ten tydzień',
+  dueMonth: 'Ten miesiąc',
+  noneToday: 'Brak zadań z terminem na dziś',
+  noneWeek: 'Brak zadań z terminem na ten tydzień',
+  noneMonth: 'Brak zadań z terminem na ten miesiąc',
+  noneDueBody: 'Zadania z późniejszym terminem lub bez terminu są w „Wszystkie”.',
 }

@@ -13,4 +13,12 @@ export const MY_TASKS: Words<typeof en.MY_TASKS> = {
   noneSubscribedBody: 'Vous suivez les tâches que vous créez ou commentez, et elles apparaissent ici.',
   noActivity: 'Aucune activité pour l’instant',
   noActivityBody: 'Les tâches que vous créez, modifiez, terminez ou commentez apparaissent ici, des plus récentes aux plus anciennes.',
+  dueAll: 'Toutes',
+  dueToday: 'Aujourd’hui',
+  dueWeek: 'Cette semaine',
+  dueMonth: 'Ce mois-ci',
+  noneToday: 'Aucune tâche à échéance aujourd’hui',
+  noneWeek: 'Aucune tâche à échéance cette semaine',
+  noneMonth: 'Aucune tâche à échéance ce mois-ci',
+  noneDueBody: 'Les tâches à échéance plus lointaine ou sans échéance sont dans Toutes.',
 }

@@ -2949,6 +2949,77 @@ test('My Tasks opens with its numbers from last time, before the server answers'
   await expect(page.locator('[data-mine]').first()).toBeVisible()
 })
 
+/*
+ * "Folded on a phone" and "By when": a team
+ * working from phones opened My Tasks on charts, with today's work under
+ * them.
+ */
+test('on a phone My Tasks opens on the work: the numbers folded, and Today narrows the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await login(page)
+  const stamp = Date.now()
+  const titles = { late: `Late ${stamp}`, today: `Today ${stamp}`, later: `Later ${stamp}`, undated: `Undated ${stamp}` }
+  /* Four on this person: two days late, due today, forty days on, and none. */
+  await page.evaluate(async (titles) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const { actor } = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }
+    const { projects } = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string }[] }
+    /* The device's day, as the screen counts it. */
+    const day = (by: number) => {
+      const d = new Date()
+      d.setDate(d.getDate() + by)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    const made: [string, string | null][] = [
+      [titles.late, day(-2)],
+      [titles.today, day(0)],
+      [titles.later, day(40)],
+      [titles.undated, null],
+    ]
+    for (const [title, due_on] of made)
+      await fetch(`/api/projects/${projects[0]!.id}/tasks`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title, due_on, assignee_ids: [actor.id] }),
+      })
+  }, titles)
+  /* Signing in lands on My Tasks, read before the tasks were made. */
+  await page.getByTestId('tab-my').click()
+  await page.reload()
+
+  /* Never pressed, on a phone: folded, its counts on the heading's line. */
+  const fold = page.getByTestId('stats-fold')
+  await expect(fold).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 })
+  await expect(page.locator('[data-stats-body]')).toHaveAttribute('aria-hidden', 'true')
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('[data-stats-body]')).not.toHaveAttribute('aria-hidden', 'true')
+
+  /* All by default: what is due later is in the list. */
+  const rows = page.locator('[data-mine]')
+  await expect(page.locator('[data-my-due]')).toHaveAttribute('data-my-due', 'all')
+  await expect(rows.filter({ hasText: titles.later })).toBeVisible({ timeout: 15_000 })
+
+  /* Today: the late and today's, the late first; nothing later, nothing undated. */
+  await page.getByTestId('my-due-today').click()
+  await expect(page.locator('[data-my-due]')).toHaveAttribute('data-my-due', 'today')
+  await expect(rows.filter({ hasText: titles.late })).toBeVisible()
+  await expect(rows.filter({ hasText: titles.today })).toBeVisible()
+  await expect(rows.filter({ hasText: titles.later })).toHaveCount(0)
+  await expect(rows.filter({ hasText: titles.undated })).toHaveCount(0)
+  const order = await rows.evaluateAll((els) => els.map((el) => el.textContent ?? ''))
+  expect(order.findIndex((r) => r.includes(titles.late))).toBeLessThan(order.findIndex((r) => r.includes(titles.today)))
+
+  /* Both choices kept on the device: Today, and the numbers opened. */
+  await page.waitForTimeout(300)
+  await page.reload()
+  await expect(page.locator('[data-my-due]')).toHaveAttribute('data-my-due', 'today', { timeout: 15_000 })
+  await expect(rows.filter({ hasText: titles.late })).toBeVisible({ timeout: 15_000 })
+  await expect(rows.filter({ hasText: titles.later })).toHaveCount(0)
+  await expect(page.getByTestId('stats-fold')).toHaveAttribute('aria-expanded', 'true')
+})
+
 test('somebody is put on a project from their own page', async ({ page }) => {
   await login(page)
   await page.getByTestId('nav-members').click()

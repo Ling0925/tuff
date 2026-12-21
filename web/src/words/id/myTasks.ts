@@ -13,4 +13,12 @@ export const MY_TASKS: Words<typeof en.MY_TASKS> = {
   noneSubscribedBody: 'Anda otomatis mengikuti tugas yang Anda buat atau komentari, dan tugas itu muncul di sini.',
   noActivity: 'Belum ada aktivitas',
   noActivityBody: 'Tugas yang Anda buat, ubah, selesaikan, atau komentari muncul di sini, yang terbaru di atas.',
+  dueAll: 'Semua',
+  dueToday: 'Hari ini',
+  dueWeek: 'Minggu ini',
+  dueMonth: 'Bulan ini',
+  noneToday: 'Tidak ada tugas dengan tenggat hari ini',
+  noneWeek: 'Tidak ada tugas dengan tenggat minggu ini',
+  noneMonth: 'Tidak ada tugas dengan tenggat bulan ini',
+  noneDueBody: 'Tugas dengan tenggat lebih lama atau tanpa tenggat ada di Semua.',
 }

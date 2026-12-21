@@ -16,6 +16,7 @@ import { today as todayHere } from '../data/calendar.js'
 import { CALENDAR } from '../words/calendar.js'
 import { isKey } from '../data/keys.js'
 import { PLAIN_WEEK } from '../data/week.js'
+import { dueBy, isDueBy, keepDueWithin, readDueWithin, type DueWithin } from '../data/dueWithin.js'
 import { firstWeeks, useCalendar } from './tasks/calendarBar.jsx'
 import { CalendarView, eventOnCalendar, type CalTask, type Dates } from './tasks/calendarView.jsx'
 import { eventsAhead, useCalendarEvents } from '../data/events.js'
@@ -73,6 +74,22 @@ export function myTab(asked: string | undefined, canActivity: boolean): MyTab {
   const known = TABS.find((t) => t.key === asked)?.key
   if (!known || (known === 'activity' && !canActivity)) return 'assigned'
   return known
+}
+/**
+ * By when, over the two tabs ordered by due date.
+ * Created is newest first, so a range over it would cut the
+ * list it was not sorted by.
+ */
+const RANGES: { key: DueWithin; label: string; testId: string }[] = [
+  { key: 'all', label: W.dueAll, testId: 'my-due-all' },
+  { key: 'today', label: W.dueToday, testId: 'my-due-today' },
+  { key: 'week', label: W.dueWeek, testId: 'my-due-week' },
+  { key: 'month', label: W.dueMonth, testId: 'my-due-month' },
+]
+const NONE_DUE: Record<Exclude<DueWithin, 'all'>, string> = {
+  today: W.noneToday,
+  week: W.noneWeek,
+  month: W.noneMonth,
 }
 const EMPTY: Record<MyTab, { title: string; body: string }> = {
   assigned: { title: W.noneAssigned, body: W.noneAssignedBody },
@@ -326,9 +343,20 @@ export function MyTasks({
      I touched keeps what I finished. The other three are about work still to
      do, and count the finished rather than list it. */
   const everything = tab === 'activity'
-  const open = (mine ?? []).filter((t) => everything || !t.completed_at)
+  const unfinished = (mine ?? []).filter((t) => everything || !t.completed_at)
   const tabs = TABS
   const today = todayHere()
+  /* Today, this week or this month, over the tabs ordered by due date:
+     on a phone "what do I do today" was under everything else. Filtered
+     here, from the dates the list already carries. */
+  const [range, setRange] = useState<DueWithin>(() => readDueWithin(meId))
+  const pickRange = (r: DueWithin) => {
+    setRange(r)
+    keepDueWithin(meId, r)
+  }
+  const dated = tab === 'assigned' || tab === 'subscribed'
+  const by = dated ? dueBy(range, today) : null
+  const open = by === null ? unfinished : unfinished.filter((t) => isDueBy(t.due_on, by))
   /*
    * Opened when it can be drawn: the press waits for the task's read — up
    * to 400 ms, and usually not at all, since the pointer resting on the row
@@ -476,9 +504,22 @@ export function MyTasks({
               <Stats open={mineRead.open} weeks={mineRead.weeks} days={mineRead.days ?? []} />
             </div>
           )}
-          {mine && open.length === 0 && (
+          {/* Over the list, and only when there is a list to narrow: the
+              tab's own empty screen says the rest. Its own row, not beside
+              the tabs, which already fill a phone's width. */}
+          {dated && unfinished.length > 0 && (
+            <div data-my-due={range} className="mb-4 flex overflow-x-auto [scrollbar-width:none]">
+              <Segments items={RANGES} value={range} onPick={pickRange} />
+            </div>
+          )}
+          {mine && unfinished.length === 0 && (
             <EmptyState art="inbox" title={EMPTY[tab].title}>
               {EMPTY[tab].body}
+            </EmptyState>
+          )}
+          {mine && unfinished.length > 0 && open.length === 0 && range !== 'all' && (
+            <EmptyState art="inbox" title={NONE_DUE[range]}>
+              {W.noneDueBody}
             </EmptyState>
           )}
           {/* The keyboard walks these, so the highlight follows its
