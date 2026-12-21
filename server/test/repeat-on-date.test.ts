@@ -652,3 +652,112 @@ test('a finished task whose day is days behind makes one next one, due today, no
     ],
   )
 })
+
+/* A copy taken back as it stood before the application took its rule off with it: what rows from 502 on look like. */
+const asBefore = (copy: string, opensBy: string) =>
+  owner`update task set repeat = ${owner.json({ every: 'day' })}, repeat_on_date = true, repeat_opens_by = ${opensBy},
+                        repeat_opens_on = ${today()}::date
+        where id = ${copy}`
+
+test('a copy taken back by Undo after a skip opens nothing on its date, nor before the clear-out', async () => {
+  const s = await setUp()
+  const made = await send('POST', `/projects/${s.project}/tasks`, s.token, {
+    title: 'Weekly',
+    list_id: s.todo,
+    due_on: addDays(today(), 3),
+    repeat: { every: 'day' },
+    repeat_on_date: true,
+  })
+  const gone = await send('DELETE', `/tasks/${made.body.id}`, s.token)
+  const copy = gone.body.next.id as string
+  assert.equal(gone.body.next.repeat_on_date, true)
+  const back = await send('POST', `/tasks/${made.body.id}/restore`, s.token)
+  assert.equal(back.status, 200)
+  const [taken] = await owner<{ deleted_at: Date | null; repeat: unknown; repeat_on_date: boolean; repeat_opens_on: string | null }[]>`
+    select deleted_at, repeat, repeat_on_date, repeat_opens_on from task where id = ${copy}`
+  assert.ok(taken!.deleted_at, 'taken back')
+  assert.equal(taken!.repeat, null, 'without its rule')
+  assert.equal(taken!.repeat_on_date, false)
+  assert.equal(taken!.repeat_opens_on, null)
+
+  /* One taken back before that, still holding its rule: passed by all the same. */
+  await asBefore(copy, s.ctx.actorId)
+  await openOnDates()
+  await owner`update task set deleted_at = now() - interval '31 days' where id = ${copy} or parent_id = ${copy}`
+  await openBeforeClearing(30)
+  const all = await everyOne(s.project, 'Weekly')
+  assert.deepEqual(
+    all.map((t) => [t.id, t.deleted_at !== null]),
+    [
+      [made.body.id, false],
+      [copy, true],
+    ],
+    'no second series',
+  )
+  const [kept] = await owner<{ waits: boolean }[]>`select task_waits_to_open(${copy}) as waits`
+  assert.equal(kept!.waits, false, 'and the clear-out takes it')
+})
+
+test('a copy taken back by reopening the task whose finish made it opens nothing on its date', async () => {
+  const s = await setUp()
+  const manager = await addManager(s.ctx, s.workspaceId, [s.project])
+  const theirs = await bearerFor(manager.actorId, s.workspaceId)
+  const made = await send('POST', `/projects/${s.project}/tasks`, theirs, {
+    title: 'Invoices',
+    list_id: s.todo,
+    due_on: today(),
+    repeat: { every: 'day' },
+    repeat_on_date: true,
+  })
+  /* Its opener gone, the finish makes the next one at once, with the switch. */
+  await owner`update project_member set deleted_at = now() where project_id = ${s.project} and actor_id = ${manager.actorId}`
+  const done = await send('PATCH', `/tasks/${made.body.id}`, s.token, { completed: true })
+  const copy = done.body.next.id as string
+  assert.equal(done.body.next.repeat_on_date, true)
+  await owner`update project_member set deleted_at = null where project_id = ${s.project} and actor_id = ${manager.actorId}`
+  const back = await send('PATCH', `/tasks/${made.body.id}`, s.token, { completed: false })
+  assert.equal(back.body.withdrawn, copy)
+  const [taken] = await owner<{ repeat: unknown }[]>`select repeat from task where id = ${copy}`
+  assert.equal(taken!.repeat, null)
+
+  await asBefore(copy, manager.actorId)
+  await openOnDates()
+  await owner`update task set deleted_at = now() - interval '31 days' where id = ${copy} or parent_id = ${copy}`
+  await openBeforeClearing(30)
+  assert.equal((await everyOne(s.project, 'Invoices')).length, 2, 'the task and the copy taken back, nothing more')
+})
+
+/* The clear-out, twice: when another row in the table holds the first
+   pass to going row by row, a task can go only after its steps, on the next. */
+const clearOut = async () => {
+  await owner`select purge_deleted(30)`
+  await owner`select purge_deleted(30)`
+}
+
+test('the clear-out keeps a task that still waits until its next one is made, and lets go of one nobody can make', async () => {
+  const s = await setUp()
+  const id = await waiting(s)
+  await send('DELETE', `/tasks/${id}`, s.token)
+  await owner`update task set deleted_at = now() - interval '31 days' where id = ${id} or parent_id = ${id}`
+  /* The clear-out before the worker has made it: kept, with its step. */
+  await owner`select purge_deleted(30)`
+  const [still] = await owner<{ n: number }[]>`select count(*)::int as n from task where id = ${id} or parent_id = ${id}`
+  assert.equal(still!.n, 2, 'kept, with its step')
+  await openBeforeClearing(30)
+  await clearOut()
+  const [cleared] = await owner<{ n: number }[]>`select count(*)::int as n from task where id = ${id} or parent_id = ${id}`
+  assert.equal(cleared!.n, 0, 'cleared once its next one is made')
+  const left = await everyOne(s.project, 'Parcel check')
+  assert.equal(left.length, 1)
+  assert.deepEqual(await stepsOf(s.token, left[0]!.id), [['Count the boxes', null]])
+
+  /* A rule nobody can read: nobody can make it, so it is let go and cleared. */
+  const s2 = await setUp()
+  const id2 = await waiting(s2)
+  await send('DELETE', `/tasks/${id2}`, s2.token)
+  await owner`update task set deleted_at = now() - interval '31 days', repeat = ${owner.json({ every: 'never' })} where id = ${id2}`
+  await owner`update task set deleted_at = now() - interval '31 days' where parent_id = ${id2}`
+  await openBeforeClearing(30)
+  await clearOut()
+  assert.equal((await everyOne(s2.project, 'Parcel check')).length, 0, 'let go, and cleared')
+})

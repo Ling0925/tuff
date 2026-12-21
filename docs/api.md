@@ -5653,7 +5653,9 @@ finishing would, and answers `next`. Deleting it makes nothing; it opens
 on its date from Recently Deleted, finished or not (deleting its list
 may have moved it out of one that finishes), with the parts deleted with
 it, and before the clear-out removes it the worker makes its next one —
-except in an archived project, as on the date. Finishing on the date or after, before
+except in an archived project, as on the date; the clear-out keeps it,
+and its parts, until that is done. A copy taken back (`withdrawn`) loses
+its `repeat`, and with it the switch and the day. Finishing on the date or after, before
 the worker has made it, makes it at once, due on the rule's next date
 that is today or later; with no `repeat_opens_on` (no due date, or
 paused), or nobody to make it on the day, finishing makes it at once as

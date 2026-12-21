@@ -337,7 +337,13 @@ export async function takeNextBack(tx: Tx, ctx: AuthContext, taskId: string): Pr
     await tx`update task set repeat_next_id = null where id = ${taskId}`
     return null
   }
-  await tx`update task set deleted_at = now() where (id = ${next.id} or parent_id = ${next.id}) and deleted_at is null`
+  /* Without its rule: the rule goes back to the task it came from, and a
+     copy in Recently Deleted that kept it would read as one waiting for
+     its date and open a second series (migration 516). Its switch, opener
+     and day go with the rule, by the trigger. */
+  await tx`
+    update task set deleted_at = now(), repeat = case when id = ${next.id} then null else repeat end
+    where (id = ${next.id} or parent_id = ${next.id}) and deleted_at is null`
   await tx`
     update task set repeat = ${next.repeat ? tx.json(next.repeat as never) : null},
                     repeat_on_date = ${next.repeat_on_date}, repeat_opens_by = ${next.repeat_opens_by},
@@ -553,8 +559,11 @@ export async function openOnDates(limit = 50): Promise<number> {
  * Before the clear-out takes them for good: the finished tasks deleted
  * while they waited for their date, whose days in Recently Deleted are up.
  * Their next one is made now, due on the rule's next date that is today
- * or later, so a monthly or yearly series is not lost with the row. One
- * nobody can make goes with the row. Answers how many it made.
+ * or later, so a monthly or yearly series is not lost with the row. The
+ * clear-out keeps a row that still waits (migration 516), so one not
+ * reached this pass — past the limit, or a failure — is made on a later
+ * one. One nobody can make is let go, and goes with the next clear-out.
+ * Answers how many it made.
  */
 export async function openBeforeClearing(days: number, limit = 200): Promise<number> {
   const due = await asWorker(
@@ -565,7 +574,11 @@ export async function openBeforeClearing(days: number, limit = 200): Promise<num
   let made = 0
   for (const d of due) {
     try {
-      if ((await openOne({ ...d, cleared: true })) === 'made') made++
+      const out = await openOne({ ...d, cleared: true })
+      if (out === 'made') made++
+      /* Nobody can make it: let it go, so the clear-out takes it — it keeps
+         every row that still waits (migration 516). */
+      if (out === 'gone') await asWorker((tx) => tx`select task_opening_let_go(${d.id})`)
     } catch (e) {
       console.error('worker: a deleted repeating task could not open its next one before the clear-out', d.id, e)
     }
