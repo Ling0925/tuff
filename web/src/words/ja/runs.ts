@@ -92,4 +92,7 @@ export const RUNS: Words<typeof en.RUNS> = {
   lineStopped: '停止',
   linePaused: '一時停止中',
   lineFailed: '完了できませんでした',
+
+  agyDenied:
+    'Antigravity は実行中に誰も応答できない権限を必要としたため、実行が終了しました。このエージェントの「確認なしでコマンドを実行」をオンにするか、Antigravity の設定で許可してください',
 }

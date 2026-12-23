@@ -847,7 +847,10 @@ function reader(
           ]
         : []
       const answered = typeof r.response === 'string' && r.response.trim() !== ''
-      if (denied.length && !answered && !agySaid) seen.isError = true
+      if (denied.length && !answered && !agySaid) {
+        seen.isError = true
+        seen.errorCode = 'agy_denied'
+      }
       /* The response, when no text step carried it — it is the answer. */
       if (!agySaid && answered && !seen.isError) text(r.response)
       settle(!seen.isError)

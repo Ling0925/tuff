@@ -46,6 +46,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   otherMcp: 'Su CLI conectó otro servidor MCP, así que se detuvo la ejecución',
   needsTrusted:
     'Grok Build solo se ejecuta con “Ejecutar comandos sin preguntar” activado. Actívalo para este agente en el ordenador donde se ejecuta.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity necesitó un permiso que nadie puede responder durante una ejecución, así que la ejecución terminó. Activa «Ejecutar comandos sin preguntar» para este agente o permitirlo en los ajustes de Antigravity',
   autoAllowed: 'Su CLI está configurada para usar herramientas sin preguntar, así que la ejecución no empezó',
   escapedRun: 'Su CLI intentó empezar un trabajo fuera de la ejecución, así que se detuvo la ejecución',
   notSignedIn: 'Su CLI no tiene la sesión iniciada en ese ordenador',

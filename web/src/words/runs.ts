@@ -53,6 +53,9 @@ export const RUNS = say('runs', 'RUNS', {
   otherMcp: 'Its CLI connected another MCP server, so the run was stopped',
   /* Grok Build under careful: it runs only with “Run commands without asking” on, for now. */
   needsTrusted: 'Grok Build runs only with “Run commands without asking” on. Turn it on for this agent on the computer it runs on.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity needed a permission nobody can answer during a run, so the run ended. Turn on “Run commands without asking” for this agent, or allow it in Antigravity’s settings',
   /* Careful, and a setting of the person's lets the CLI run tools without asking. */
   autoAllowed: 'Its CLI is set to use tools without asking, so the run didn’t start',
   escapedRun: 'Its CLI tried to start work outside the run, so the run was stopped',

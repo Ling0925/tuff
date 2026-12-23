@@ -97,4 +97,7 @@ export const RUNS: Words<typeof en.RUNS> = {
   lineStopped: 'zatrzymano',
   linePaused: 'wstrzymano',
   lineFailed: 'nie udało się dokończyć',
+
+  agyDenied:
+    'Antigravity potrzebował uprawnienia, na które nikt nie może odpowiedzieć podczas przebiegu, więc przebieg się zakończył. Włącz dla tego agenta „Uruchamiaj polecenia bez pytania” lub pozwól na nie w ustawieniach Antigravity',
 }

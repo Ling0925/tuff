@@ -90,4 +90,7 @@ export const RUNS: Words<typeof en.RUNS> = {
   lineStopped: 'रुक गया',
   linePaused: 'रुका हुआ',
   lineFailed: 'पूरा नहीं कर सका',
+
+  agyDenied:
+    'Antigravity को चलाने के दौरान ऐसी अनुमति चाहिए थी जिसका कोई उत्तर नहीं दे सकता, इसलिए रन समाप्त हो गया। इस एजेंट के लिए “बिना पूछे कमांड चलाएँ” चालू करें, या Antigravity की सेटिंग्स में इसकी अनुमति दें',
 }

@@ -1721,7 +1721,12 @@ export function startRun({
     const took = minutes(Date.now() - started)
     if (outcome === 'done') log(`Done ${name} in ${took}`)
     else if (outcome === 'stopped') log(`Stopped ${name} after ${took}`)
-    else log(`Failed ${name} after ${took}: ${errorCode}`)
+    else {
+      log(`Failed ${name} after ${took}: ${errorCode}`)
+      /* What the run last said it needed, on the terminal too: a refusal under careful is not a CLI that broke. */
+      const last = read.steps.last
+      if (errorCode === 'agy_denied' && last?.kind === 'error') log(`  ${last.title}`)
+    }
     return body
   })()
 

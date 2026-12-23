@@ -44,6 +44,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   unaskedTool: '它的 CLI 未经询问就使用了工具，因此运行已停止',
   otherMcp: '它的 CLI 连接了另一个 MCP 服务器，因此运行已停止',
   needsTrusted: 'Grok Build 只有开启“无需询问即可运行命令”时才能运行。请在运行它的电脑上为这个智能体开启。',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity 需要一项运行中无人可以回答的权限，因此运行结束了。请为这个智能体开启“无需询问即可运行命令”，或在 Antigravity 的设置中允许它',
   autoAllowed: '它的 CLI 被设置为无需询问即可使用工具，因此运行没有开始',
   escapedRun: '它的 CLI 试图在运行之外启动工作，因此运行已停止',
   notSignedIn: '它的 CLI 在那台电脑上没有登录',

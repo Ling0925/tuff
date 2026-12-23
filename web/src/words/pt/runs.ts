@@ -46,6 +46,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   otherMcp: 'A CLI dele conectou outro servidor MCP, então a execução foi interrompida',
   needsTrusted:
     'O Grok Build só funciona com “Executar comandos sem perguntar” ativado. Ative isso para este agente no computador em que ele roda.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'O Antigravity precisou de uma permissão que ninguém pode responder durante uma execução, então a execução terminou. Ative “Executar comandos sem perguntar” para este agente, ou permita-a nas configurações do Antigravity',
   autoAllowed: 'A CLI dele está configurada para usar ferramentas sem pedir, então a execução não começou',
   escapedRun: 'A CLI dele tentou iniciar um trabalho fora da execução, então a execução foi interrompida',
   notSignedIn: 'A CLI dele não está conectada nesse computador',
