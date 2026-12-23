@@ -27,6 +27,13 @@ export const DOCS = say('docs', 'DOCS', {
   filters: 'Filters',
   clearType: 'Clear type',
   clearWhose: 'Show everyone’s',
+  /* Added to Files or every file.
+     Dropbox's and Slack's "All files" for the whole of it. */
+  show: 'Show',
+  addedToFiles: 'Added to Files',
+  allFiles: 'All files',
+  clearSource: 'Show only what was added to Files',
+  noneAdded: 'Nothing added to Files yet. Files from chats, tasks and documents are in All files.',
 
   /* Dragging a row into a folder, and the toast after — Drive's words. */
   moveToName: (name: string) => `Move to ${name}`,
@@ -93,6 +100,12 @@ export const DOCS = say('docs', 'DOCS', {
   deleteLink: 'Delete link',
   editLink: 'Edit link',
   deleted: (name: string) => `Deleted ${name}`,
+  /* Asked first when a file is shown somewhere. */
+  deleteAsk: (name: string) => `Delete “${name}”?`,
+  shownIn: 'It’s shown in:',
+  shownMore: 'And other places.',
+  shownBack: 'It goes to Recently Deleted. Restore it from there to show it again.',
+  delete: 'Delete',
 
   /* Adding a link. */
   addALink: 'Add a link',

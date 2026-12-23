@@ -108,6 +108,11 @@ type Agent_ = {
   read_only?: boolean
   /** Its memory on each of its projects the reader can read. */
   memory?: { project_id: string; id: string; number: number; name: string }[]
+  /** Whether it pushes, merges and deletes branches without asking, and
+      whether the reader may turn that on or off. */
+  git_without_asking?: boolean
+  can_git_without_asking?: boolean
+  can_git_without_asking_off?: boolean
 }
 export type Agent = Agent_
 type Listed = { agents: Agent[] }
@@ -1134,7 +1139,7 @@ export function AgentPage({
 
         {/* What it may do without asking, last on the page so nothing
             under it moves when its rows arrive. */}
-        <Allows agentId={agent.actor_id} runner={agent.reach === 'runner'} />
+        <Allows agent={agent} onChanged={onChanged} />
       </div>
 
       {tabs.includes('capabilities') && (
@@ -1869,7 +1874,98 @@ function NewToken({ agent, onClose, onChanged }: { agent: Agent; onClose: () => 
  * what obeys an approval. Opened on the last answer, so the rows are there
  * when the page is.
  */
-function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
+/**
+ * Its switch to push, merge and delete branches without asking — the first
+ * row of Allowed without asking, for an agent reached by runner.
+ * Everybody who reads the page sees which way
+ * it is; the switch moves for whoever the server says may move it. On
+ * asks first, in a window that says what it allows; off is one press.
+ * Either moves at once and goes back if the server refuses.
+ */
+function GitWithoutAsking({
+  agent,
+  on,
+  setOn,
+  onChanged,
+}: {
+  agent: Agent_
+  on: boolean
+  setOn: (on: boolean) => void
+  onChanged: () => Promise<void>
+}) {
+  const [failed, setFailed] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const may = on ? agent.can_git_without_asking_off === true : agent.can_git_without_asking === true
+  async function flip(to: boolean) {
+    if (to === on) return
+    setFailed(false)
+    setOn(to)
+    try {
+      await api(`/agents/${agent.actor_id}/git-without-asking`, { method: 'PUT', body: JSON.stringify({ on: to }) })
+    } catch {
+      setOn(!to)
+      setFailed(true)
+    }
+    await onChanged()
+  }
+  return (
+    <div className="flex flex-col gap-1 py-3 pr-4 pl-4" data-agent-git-without-asking={on ? 'on' : 'off'}>
+      <div className="flex min-h-8 items-center gap-3">
+        <span className="min-w-px flex-1 text-base text-ink">{W.gitWithoutAsking}</span>
+        <Switch
+          on={on}
+          onChange={(to) => (to ? setAsking(true) : void flip(false))}
+          testId="agent-git-without-asking"
+          said={W.gitWithoutAsking}
+          disabled={!may}
+        />
+      </div>
+      <p className="text-sm leading-5 text-ink-3">
+        {W.gitWithoutAskingHint}
+        {!may && ` ${W.gitWithoutAskingWho(agent.created_by_name)}`}
+      </p>
+      {failed && (
+        <p role="alert" className="text-sm text-danger">
+          {W.gitWithoutAskingFailed}
+        </p>
+      )}
+      {asking && (
+        <Dialog
+          title={W.gitWithoutAskingAsk(agent.name)}
+          testId="agent-git-without-asking-dialog"
+          onClose={() => setAsking(false)}
+          footer={
+            <div className="flex flex-1 items-center justify-end gap-2">
+              <button onClick={() => setAsking(false)} className="h-8 px-3 text-base font-medium text-ink-2">
+                {MORE.cancel}
+              </button>
+              <Button
+                tone="primary"
+                data-testid="agent-git-without-asking-go"
+                onClick={() => {
+                  setAsking(false)
+                  void flip(true)
+                }}
+              >
+                {W.gitWithoutAskingGo}
+              </Button>
+            </div>
+          }
+        >
+          <p className="px-4 pt-2 pb-4 text-base leading-5 text-ink-2">{W.gitWithoutAskingSays}</p>
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
+function Allows({ agent, onChanged }: { agent: Agent_; onChanged: () => Promise<void> }) {
+  const agentId = agent.actor_id
+  const runner = agent.reach === 'runner'
+  /* The switch's own state, here so the line under the card follows it at once. */
+  const saved = agent.git_without_asking === true
+  const [unheld, setUnheld] = useState(saved)
+  useEffect(() => setUnheld(saved), [saved])
   const key = `allows:${agentId}`
   const [rows, setRows] = useState<AgentAllow[] | null>(() => recall<AgentAllow[]>(key))
   const [gone, setGone] = useState<string[]>([])
@@ -1911,6 +2007,7 @@ function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
     <div className="mt-5" data-agent-allows>
       <GroupLabel>{W.allowsHead}</GroupLabel>
       <div className="mt-2 flex flex-col bg-panel" style={{ borderRadius: 'var(--r-card)' }}>
+        {runner && <GitWithoutAsking agent={agent} on={unheld} setOn={setUnheld} onChanged={onChanged} />}
         {shown.map((r) => (
           <div key={r.id} data-agent-allow={r.id} className="flex items-center gap-3 py-3 pr-2 pl-4">
             <span className="flex min-w-px flex-1 flex-col gap-1">
@@ -1930,8 +2027,9 @@ function Allows({ agentId, runner }: { agentId: string; runner: boolean }) {
           </div>
         ))}
         <p className="px-4 py-3 text-sm leading-5 text-ink-3">
-          {shown.length === 0 && <span className="block pb-1">{W.allowsNone}</span>}
-          {runner ? W.holdsRunner : W.holdsNot}
+          {shown.length === 0 && <span className={runner && unheld ? 'block' : 'block pb-1'}>{W.allowsNone}</span>}
+          {/* With the switch on its runner refuses none of the three: that line would not be true. */}
+          {runner ? (unheld ? null : W.holdsRunner) : W.holdsNot}
         </p>
       </div>
       {said && (

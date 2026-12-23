@@ -13,4 +13,12 @@ export const MY_TASKS: Words<typeof en.MY_TASKS> = {
   noneSubscribedBody: 'Oluşturduğunuz veya yorum yaptığınız görevleri takip edersiniz; bunlar burada görünür.',
   noActivity: 'Henüz bir şey yok',
   noActivityBody: 'Oluşturduğunuz, değiştirdiğiniz, tamamladığınız veya yorum yaptığınız görevler en yeniden başlayarak burada görünür.',
+  dueAll: 'Tümü',
+  dueToday: 'Bugün',
+  dueWeek: 'Bu hafta',
+  dueMonth: 'Bu ay',
+  noneToday: 'Bugün son tarihli görev yok',
+  noneWeek: 'Bu hafta son tarihli görev yok',
+  noneMonth: 'Bu ay son tarihli görev yok',
+  noneDueBody: 'Son tarihi daha ileride olan veya son tarihi olmayan görevler Tümü’nde.',
 }

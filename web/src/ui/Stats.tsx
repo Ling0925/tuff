@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../data/api.js'
 import { remember } from '../data/memory.js'
-import { writtenDay } from './kit.jsx'
+import { usePhone, writtenDay } from './kit.jsx'
 import { asHours } from '../data/hours.js'
 import { Icon } from './glyphs.jsx'
 import { dayMonth, monthName } from '../data/words.js'
@@ -115,13 +115,17 @@ function readPersonNow(id: string): Promise<PersonRead> {
 export type Week = { week: string; done: number; said: number }
 
 /* Folded or not, kept on this device and one for both pages it is on:
-   somebody who has folded it has said they read the work, not the charts. */
+   somebody who has folded it has said they read the work, not the charts.
+   `'1'` folded, `'0'` open; nothing until the first press, and then a
+   phone starts it folded and a wider screen open — on a phone the numbers
+   stood between the person and what to do today. */
 const SHUT = 'tuff:stats-shut'
-const wasShut = () => {
+const chosenShut = (): boolean | null => {
   try {
-    return localStorage.getItem(SHUT) === '1'
+    const kept = localStorage.getItem(SHUT)
+    return kept === '1' ? true : kept === '0' ? false : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -134,13 +138,14 @@ const wasShut = () => {
  * heading names it.
  */
 export function Stats({ open, weeks, days = [] }: { open: Theirs[]; weeks: Week[]; days?: Day[] }) {
-  const [shut, setShut] = useState(wasShut)
+  const phone = usePhone()
+  const [chosen, setChosen] = useState(chosenShut)
+  const shut = chosen ?? phone
   const fold = () => {
     const next = !shut
-    setShut(next)
+    setChosen(next)
     try {
-      if (next) localStorage.setItem(SHUT, '1')
-      else localStorage.removeItem(SHUT)
+      localStorage.setItem(SHUT, next ? '1' : '0')
     } catch {
       /* Private window: folded until the page goes. */
     }

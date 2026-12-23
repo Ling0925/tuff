@@ -11,6 +11,29 @@ const edit = (m: RegExpExecArray) => (m[1] ? `第 ${m[1]} 處編輯：` : '')
  */
 export const ERRORS_ZH_TW: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': '請先取消封存這個專案，再發布看板。',
+    'Turn on Tasks before sharing the board.': '請先開啟「任務」，再發布看板。',
+    'Use a password of 8 to 200 characters.': '密碼長度須為 8 到 200 個字元。',
+    'Share the board to the web first.': '請先將看板發布到網路。',
+    'This board isn’t shared.': '這個看板未共用。',
+    'Enter the password to see this board.': '輸入密碼以查看這個看板。',
+    'Too many tries. Try again later.': '嘗試次數過多，請稍後再試。',
+    'Wrong password.': '密碼錯誤。',
+    /* A whole workspace moved. */
+    'An export is already being made.': '已有一個匯出正在進行。',
+    'Choose the .zip Tuff made.': '請選擇 Tuff 產生的 .zip 檔案。',
+    'Couldn’t read that file. Choose the .zip Tuff made.': '無法讀取該檔案。請選擇 Tuff 產生的 .zip 檔案。',
+    'Only the owner can export the workspace.': '只有擁有者可以匯出工作區。',
+    'Part of the archive is missing.': '封存檔缺少一部分。',
+    'That archive is too large to import here.': '該封存檔太大，無法在此匯入。',
+    'That isn’t a Tuff archive.': '這不是 Tuff 封存檔。',
+    'The file is still being read. Try again in a moment.': '仍在讀取檔案。請稍後再試。',
+    'There’s nothing in that archive to import.': '該封存檔中沒有可匯入的內容。',
+    'These people were already invited.': '這些人已受邀。',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      '該封存檔來自較新版本的 Tuff。請更新此伺服器後再試一次。',
+    'You can export three times a day. Try again tomorrow.': '每天最多可匯出三次。請明天再試。',
     /* Mark all as read. */
     'One to five hundred room ids': '請提供 1 到 500 個聊天 ID。',
     'A schedule’s time is set by a person, in Tuff.': '排程的時間由人在 Tuff 中設定。',
@@ -128,6 +151,7 @@ export const ERRORS_ZH_TW: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': '請輸入你的姓名。',
     'Connected tools can’t change your password.': '已連結的工具無法變更你的密碼。',
+    'You can only manage your calendar link from Tuff itself, signed in.': '日曆連結只能在 Tuff 本身登入後管理。',
     'Fill in both passwords.': '請填寫兩個密碼。',
     'Use at least 12 characters.': '請至少使用 12 個字元。',
     'Your account doesn’t have a password yet.': '你的帳號還沒有密碼。',
@@ -226,6 +250,7 @@ export const ERRORS_ZH_TW: ErrorWords = {
       '一個工作區只有一位擁有者。請先邀請對方成為成員，再在工作區設定中將工作區轉移給對方。',
     'Choose at least one project for these permissions.': '請為這些權限至少選擇一個專案。',
     'You can only give these permissions on projects you manage.': '你只能在你管理的專案中授予這些權限。',
+    'Only the owner can set what someone may do in the workspace.': '只有擁有者可以設定成員在工作區中能做什麼。',
     'Only the owner can hand the workspace over.': '只有擁有者可以轉移工作區。',
     'Choose who to hand it to.': '請選擇要轉移給誰。',
     'You’re the owner already.': '你已經是擁有者。',
@@ -365,6 +390,8 @@ export const ERRORS_ZH_TW: ErrorWords = {
     'Couldn’t move the task there. Try again.': '無法將任務移到那裡，請再試一次。',
     'Couldn’t put the task there. Try again.': '無法將任務放到那裡，請再試一次。',
     'The end date can’t be before the start date.': '結束日期不能早於開始日期。',
+    'A copied comment keeps the words it was copied with.': '複製的留言會保留複製時的內容。',
+    'A task with more than 1,000 comments can’t be copied with them.': '留言超過 1,000 則的工作無法連同留言一起複製。',
     'Choose another list to move the tasks to.': '請選擇另一個清單來移入這些任務。',
     'Choose where to move this list’s tasks.': '請選擇這個清單中的任務要移到哪裡。',
     'Import isn’t available yet.': '目前尚不支援匯入。',
@@ -505,6 +532,10 @@ export const ERRORS_ZH_TW: ErrorWords = {
     'a sprint from another project': '這個衝刺屬於另一個專案。',
     'a task from another project': '這個任務屬於另一個專案。',
     'a folder from another project': '這個資料夾屬於另一個專案。',
+    'Say on: true or false.': '請將 on 設為 true 或 false。',
+    'Only an agent with a runner can do this.': '只有具備 runner 的代理程式才能這麼做。',
+    'Only whoever connected this agent or the owner can change this.': '只有連接此代理程式的人或擁有者才能變更此項目。',
+    'a copied comment keeps the words it was copied with': '複製的留言會保留複製時的內容。',
     /* A tree that would not be one — migration 353. */
     'not a folder': '這不是資料夾。',
     'a deleted folder': '這個資料夾已被刪除。',

@@ -32,7 +32,7 @@ import { captionSaid, EDITS_MOST, keepSaid, type Node as Block, WORDS_MOST } fro
 import { readMarkdown } from './markdownPool.js'
 import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
 import { PARITY_ABOUT, parityTools } from './parity.js'
-import { markdown } from '../prompt.js'
+import { COPIED_SAID, markdown } from '../prompt.js'
 import { VERSION } from '../version.js'
 import { STOP_WORDS } from '../doing.js'
 
@@ -1208,6 +1208,9 @@ export function tuffServer(
          a request — the hook's name and the person stay in the data, as
          `from_hook`. */
       const hook = read.from_hook as { source?: unknown } | null | undefined
+      /* Comments a copy carried from another task: that task's
+         history, said there and then — never a request made here now. */
+      const copied = Array.isArray(read.comments) && read.comments.some((x) => (x as { copied?: unknown })?.copied === true)
       return {
         content: [
           ...readFirst(pointer ? [pointer] : []),
@@ -1221,6 +1224,7 @@ export function tuffServer(
                 },
               ]
             : []),
+          ...(copied ? [{ type: 'text' as const, text: COPIED_SAID }] : []),
           { type: 'text' as const, text: asData('task', inMarkdown({ ...rest, task: opened, lists, ...shown, ...told })) },
         ],
       }
@@ -1614,18 +1618,29 @@ export function tuffServer(
    */
   made.copy_task = server.tool(
     'copy_task',
-    'Copy a task — by its id or its handle, like ACM-41 — with its subtasks and dates into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. Comments, history, time and the sprint are not copied; labels the project does not have and people not on it are left off, and the answer says which. Into a project that keeps its tasks as GitHub issues, the copy opens an issue there. Lists come back from read_project.',
+    "Copy a task — by its id or its handle, like ACM-41 — with its subtasks, dates and repeat rule into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. With comments: true its comments come too, each under its author's name and marked as copied, and nobody is notified — only when the person asked for the conversation to go with it; an agent's questions and approvals stay. History, time, the sprint and a repeat's time are not copied; labels the project does not have and people not on it are left off, and the answer says which. A repeating copy repeats beside the original until one is cancelled. Into a project that keeps its tasks as GitHub issues, the copy opens an issue there. Lists come back from read_project.",
     {
       task_id: z.string(),
       project_id: z.uuid(),
       /** A list of that project; unsaid, the one with the same name, else the first open one. */
       list_id: z.uuid().optional(),
+      /** The original's comments too — the window's box, off unless said. */
+      comments: z.boolean().optional(),
     },
-    async ({ task_id, project_id, list_id }) => {
+    async ({ task_id, project_id, list_id, comments }) => {
       const made = (await call(`/api/tasks/${await taskNamed(task_id)}/copy`, {
         method: 'POST',
-        body: JSON.stringify({ project_id, ...(list_id ? { list_id } : {}) }),
-      })) as { id: string; number: number; list_name: string | null; labels_dropped: string[]; assignees_dropped: { name: string }[] }
+        body: JSON.stringify({ project_id, ...(list_id ? { list_id } : {}), ...(comments ? { comments: true } : {}) }),
+      })) as {
+        id: string
+        number: number
+        list_name: string | null
+        labels_dropped: string[]
+        assignees_dropped: { name: string }[]
+        comments_copied?: number
+        repeat?: unknown
+        repeat_time_left?: boolean
+      }
       return brief({
         id: made.id,
         number: made.number,
@@ -1633,6 +1648,9 @@ export function tuffServer(
         list: made.list_name,
         labels_dropped: made.labels_dropped,
         assignees_dropped: made.assignees_dropped.map((a) => a.name),
+        comments_copied: made.comments_copied ?? 0,
+        repeats: Boolean(made.repeat),
+        ...(made.repeat_time_left ? { repeat_time_left: true } : {}),
       })
     },
   )
@@ -2186,7 +2204,7 @@ export function tuffServer(
      to. There was no way to turn a name into the id every tool takes. */
   made.list_people = server.tool(
     'list_people',
-    'The people in the workspace, with the ids that assignee_ids and the conversations use. Each says what they may do in the workspace, as the server decides it: creates_projects, sees_members (the Members screen), invites_people and connects_agents. An agent carries may_give_work: whether you can assign it a task or reach it with a mention.',
+    'The people in the workspace, with the ids that assignee_ids and the conversations use. Each says what they may do in the workspace, as the server decides it: creates_projects, sees_members (the Members screen), sees_reports (Reports), invites_people and connects_agents. client is true for somebody the owner marked as a client the team works for. An agent carries may_give_work: whether you can assign it a task or reach it with a mention.',
     {},
     async () => {
       /* The owner's flags beside what the server decides from them are two
@@ -2195,7 +2213,8 @@ export function tuffServer(
          connects_agents true. The decided one only. */
       const said = (await call('/api/people')) as { people: Record<string, unknown>[] }
       const people = said.people.map(
-        ({ may_create_projects: _p, may_see_members: _s, may_invite_people: _i, may_connect_agents: _c, ...person }) => person,
+        ({ may_create_projects: _p, may_see_members: _s, may_invite_people: _i, may_connect_agents: _c, may_see_reports: _r, ...person }) =>
+          person,
       )
       return { content: [{ type: 'text' as const, text: asData('people', { people }) }] }
     },

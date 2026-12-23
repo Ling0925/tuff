@@ -15,6 +15,29 @@ const number = (written: string) => written
  */
 export const ERRORS_KO: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': '보드를 공유하려면 먼저 프로젝트 보관을 해제하세요.',
+    'Turn on Tasks before sharing the board.': '보드를 공유하려면 먼저 작업을 켜세요.',
+    'Use a password of 8 to 200 characters.': '비밀번호는 8~200자로 입력하세요.',
+    'Share the board to the web first.': '먼저 보드를 웹에 공유하세요.',
+    'This board isn’t shared.': '공유되지 않은 보드예요.',
+    'Enter the password to see this board.': '이 보드를 보려면 비밀번호를 입력하세요.',
+    'Too many tries. Try again later.': '시도 횟수가 너무 많아요. 나중에 다시 시도하세요.',
+    'Wrong password.': '비밀번호가 틀렸어요.',
+    /* A whole workspace moved. */
+    'An export is already being made.': '이미 내보내기를 만들고 있어요.',
+    'Choose the .zip Tuff made.': 'Tuff에서 만든 .zip 파일을 선택하세요.',
+    'Couldn’t read that file. Choose the .zip Tuff made.': '파일을 읽을 수 없어요. Tuff에서 만든 .zip 파일을 선택하세요.',
+    'Only the owner can export the workspace.': '워크스페이스는 소유자만 내보낼 수 있어요.',
+    'Part of the archive is missing.': '아카이브의 일부가 없어요.',
+    'That archive is too large to import here.': '아카이브가 너무 커서 여기로 가져올 수 없어요.',
+    'That isn’t a Tuff archive.': 'Tuff 아카이브가 아니에요.',
+    'The file is still being read. Try again in a moment.': '파일을 아직 읽고 있어요. 잠시 후 다시 시도하세요.',
+    'There’s nothing in that archive to import.': '이 아카이브에는 가져올 항목이 없어요.',
+    'These people were already invited.': '이 사람들은 이미 초대했어요.',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      '이 아카이브는 더 최신 버전의 Tuff에서 만들어졌어요. 이 서버를 업데이트한 후 다시 시도하세요.',
+    'You can export three times a day. Try again tomorrow.': '하루에 세 번까지 내보낼 수 있어요. 내일 다시 시도하세요.',
     /* Mark all as read. */
     'One to five hundred room ids': '대화 ID를 1~500개 입력하세요.',
     'A schedule’s time is set by a person, in Tuff.': '예약 시간은 사람이 Tuff에서 정해요.',
@@ -136,6 +159,7 @@ export const ERRORS_KO: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': '이름을 입력하세요.',
     'Connected tools can’t change your password.': '연결된 도구는 비밀번호를 바꿀 수 없어요.',
+    'You can only manage your calendar link from Tuff itself, signed in.': '캘린더 링크는 Tuff에 직접 로그인해서만 관리할 수 있어요.',
     'Fill in both passwords.': '비밀번호를 두 칸 모두 입력하세요.',
     'Use at least 12 characters.': '12자 이상 입력하세요.',
     'Your account doesn’t have a password yet.': '계정에 아직 비밀번호가 없어요.',
@@ -240,6 +264,7 @@ export const ERRORS_KO: ErrorWords = {
       '워크스페이스의 소유자는 한 명이에요. 이 사람을 멤버로 초대한 다음 워크스페이스 설정에서 넘기세요.',
     'Choose at least one project for these permissions.': '이 권한을 줄 프로젝트를 하나 이상 선택하세요.',
     'You can only give these permissions on projects you manage.': '내가 관리하는 프로젝트에서만 이 권한을 줄 수 있어요.',
+    'Only the owner can set what someone may do in the workspace.': '워크스페이스에서 무엇을 할 수 있는지는 소유자만 정할 수 있어요.',
     'Only the owner can hand the workspace over.': '소유자만 워크스페이스를 넘길 수 있어요.',
     'Choose who to hand it to.': '넘겨받을 사람을 선택하세요.',
     'You’re the owner already.': '이미 소유자예요.',
@@ -384,6 +409,8 @@ export const ERRORS_KO: ErrorWords = {
     'Couldn’t move the task there. Try again.': '작업을 그곳으로 옮기지 못했어요. 다시 시도해 주세요.',
     'Couldn’t put the task there. Try again.': '작업을 그곳에 놓지 못했어요. 다시 시도해 주세요.',
     'The end date can’t be before the start date.': '종료일은 시작일보다 앞설 수 없어요.',
+    'A copied comment keeps the words it was copied with.': '복사된 댓글은 복사될 때의 내용을 그대로 유지합니다.',
+    'A task with more than 1,000 comments can’t be copied with them.': '댓글이 1,000개를 넘는 작업은 댓글과 함께 복사할 수 없습니다.',
     'Choose another list to move the tasks to.': '작업을 옮길 다른 목록을 선택하세요.',
     'Choose where to move this list’s tasks.': '이 목록의 작업을 옮길 곳을 선택하세요.',
     'Import isn’t available yet.': '가져오기는 아직 사용할 수 없어요.',
@@ -529,6 +556,10 @@ export const ERRORS_KO: ErrorWords = {
     'a sprint from another project': '다른 프로젝트의 스프린트예요.',
     'a task from another project': '다른 프로젝트의 작업이에요.',
     'a folder from another project': '다른 프로젝트의 폴더예요.',
+    'Say on: true or false.': 'on에 true 또는 false를 지정하세요.',
+    'Only an agent with a runner can do this.': 'runner가 있는 에이전트만 할 수 있습니다.',
+    'Only whoever connected this agent or the owner can change this.': '이 에이전트를 연결한 사람이나 소유자만 변경할 수 있습니다.',
+    'a copied comment keeps the words it was copied with': '복사된 댓글은 복사될 때의 내용을 그대로 유지합니다.',
     /* A tree that would not be one — migration 353. */
     'not a folder': '폴더가 아니에요.',
     'a deleted folder': '삭제된 폴더예요.',

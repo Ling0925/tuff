@@ -10,6 +10,28 @@ const edit = (m: RegExpExecArray) => (m[1] ? `第 ${m[1]} 处编辑：` : '')
  */
 export const ERRORS_ZH_CN: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': '请先取消归档此项目，再发布看板。',
+    'Turn on Tasks before sharing the board.': '请先开启“任务”，再发布看板。',
+    'Use a password of 8 to 200 characters.': '密码长度须为 8 到 200 个字符。',
+    'Share the board to the web first.': '请先将看板发布到网络。',
+    'This board isn’t shared.': '此看板未共享。',
+    'Enter the password to see this board.': '输入密码以查看此看板。',
+    'Too many tries. Try again later.': '尝试次数过多，请稍后再试。',
+    'Wrong password.': '密码错误。',
+    /* A whole workspace moved. */
+    'An export is already being made.': '已有一个导出正在进行。',
+    'Choose the .zip Tuff made.': '请选择 Tuff 生成的 .zip 文件。',
+    'Couldn’t read that file. Choose the .zip Tuff made.': '无法读取该文件。请选择 Tuff 生成的 .zip 文件。',
+    'Only the owner can export the workspace.': '只有所有者可以导出工作区。',
+    'Part of the archive is missing.': '存档缺少一部分。',
+    'That archive is too large to import here.': '该存档太大，无法在此导入。',
+    'That isn’t a Tuff archive.': '这不是 Tuff 存档。',
+    'The file is still being read. Try again in a moment.': '仍在读取文件。请稍后再试。',
+    'There’s nothing in that archive to import.': '该存档中没有可导入的内容。',
+    'These people were already invited.': '这些人已被邀请。',
+    'This archive is from a newer version of Tuff. Update this server and try again.': '该存档来自更新版本的 Tuff。请更新此服务器后重试。',
+    'You can export three times a day. Try again tomorrow.': '每天最多可导出三次。请明天再试。',
     /* Mark all as read. */
     'One to five hundred room ids': '请提供 1 到 500 个聊天 ID。',
     'A schedule’s time is set by a person, in Tuff.': '定时的时间由人在 Tuff 中设置。',
@@ -127,6 +149,7 @@ export const ERRORS_ZH_CN: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': '请输入你的姓名。',
     'Connected tools can’t change your password.': '已连接的工具无法更改你的密码。',
+    'You can only manage your calendar link from Tuff itself, signed in.': '日历链接只能在 Tuff 本身登录后管理。',
     'Fill in both passwords.': '请填写两个密码。',
     'Use at least 12 characters.': '请至少使用 12 个字符。',
     'Your account doesn’t have a password yet.': '你的账号还没有密码。',
@@ -224,6 +247,7 @@ export const ERRORS_ZH_CN: ErrorWords = {
       '一个工作区只有一位所有者。请先邀请对方成为成员，再在工作区设置中将工作区转让给对方。',
     'Choose at least one project for these permissions.': '请为这些权限至少选择一个项目。',
     'You can only give these permissions on projects you manage.': '你只能在你管理的项目中授予这些权限。',
+    'Only the owner can set what someone may do in the workspace.': '只有所有者可以设置成员在工作区中能做什么。',
     'Only the owner can hand the workspace over.': '只有所有者可以转让工作区。',
     'Choose who to hand it to.': '请选择要转让给谁。',
     'You’re the owner already.': '你已经是所有者。',
@@ -362,6 +386,8 @@ export const ERRORS_ZH_CN: ErrorWords = {
     'Couldn’t move the task there. Try again.': '无法将任务移到那里，请重试。',
     'Couldn’t put the task there. Try again.': '无法将任务放到那里，请重试。',
     'The end date can’t be before the start date.': '结束日期不能早于开始日期。',
+    'A copied comment keeps the words it was copied with.': '复制的评论保留复制时的内容。',
+    'A task with more than 1,000 comments can’t be copied with them.': '评论超过 1,000 条的任务无法连同评论一起复制。',
     'Choose another list to move the tasks to.': '请选择另一个列表来移入这些任务。',
     'Choose where to move this list’s tasks.': '请选择此列表中的任务要移到哪里。',
     'Import isn’t available yet.': '暂不支持导入。',
@@ -501,6 +527,10 @@ export const ERRORS_ZH_CN: ErrorWords = {
     'a sprint from another project': '该迭代属于另一个项目。',
     'a task from another project': '该任务属于另一个项目。',
     'a folder from another project': '该文件夹属于另一个项目。',
+    'Say on: true or false.': '请将 on 设为 true 或 false。',
+    'Only an agent with a runner can do this.': '只有带 runner 的代理才能这样做。',
+    'Only whoever connected this agent or the owner can change this.': '只有连接此代理的人或所有者才能更改此项。',
+    'a copied comment keeps the words it was copied with': '复制的评论保留复制时的内容。',
     /* A tree that would not be one — migration 353. */
     'not a folder': '这不是文件夹。',
     'a deleted folder': '该文件夹已被删除。',

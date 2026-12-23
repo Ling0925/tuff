@@ -74,6 +74,7 @@ export function rowRenderer({
           setOnTask({ id: t.id, x: e.clientX, y: e.clientY })
         }}
         data-task
+        data-task-row={t.id}
         data-part={depth > 0 ? '' : undefined}
         data-selected={i === at || undefined}
         /* Marked, not painted: one highlight slides between the rows. */
@@ -537,7 +538,12 @@ export function rowRenderer({
                         value: t.repeat ?? null,
                         onPick: (rule, due) => {
                           const sent = { repeat: rule, ...(due ? { due_on: due } : {}) }
-                          void patch(t.id, sent, sent)
+                          /* No rule, or one counted from done, opens nothing on its date: the server turns it off. */
+                          void patch(t.id, { ...sent, ...(rule && rule.from !== 'done' ? {} : { repeat_on_date: false }) }, sent)
+                        },
+                        onDate: {
+                          on: t.repeat_on_date ?? false,
+                          set: (on: boolean) => void patch(t.id, { repeat_on_date: on }, { repeat_on_date: on }),
                         },
                       },
                     })}

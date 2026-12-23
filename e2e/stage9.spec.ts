@@ -1,5 +1,6 @@
 import { test, expect, type APIRequest, type Page } from '@playwright/test'
 import {
+  pickSource,
   pickType,
   add,
   close,
@@ -2979,6 +2980,77 @@ test('My Tasks opens with its numbers from last time, before the server answers'
   await expect(page.locator('[data-mine]').first()).toBeVisible()
 })
 
+/*
+ * "Folded on a phone" and "By when": a team
+ * working from phones opened My Tasks on charts, with today's work under
+ * them.
+ */
+test('on a phone My Tasks opens on the work: the numbers folded, and Today narrows the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await login(page)
+  const stamp = Date.now()
+  const titles = { late: `Late ${stamp}`, today: `Today ${stamp}`, later: `Later ${stamp}`, undated: `Undated ${stamp}` }
+  /* Four on this person: two days late, due today, forty days on, and none. */
+  await page.evaluate(async (titles) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? '{}') as { access_token?: string }
+    const h = { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' }
+    const { actor } = (await (await fetch('/api/me', { headers: h })).json()) as { actor: { id: string } }
+    const { projects } = (await (await fetch('/api/projects', { headers: h })).json()) as { projects: { id: string }[] }
+    /* The device's day, as the screen counts it. */
+    const day = (by: number) => {
+      const d = new Date()
+      d.setDate(d.getDate() + by)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    const made: [string, string | null][] = [
+      [titles.late, day(-2)],
+      [titles.today, day(0)],
+      [titles.later, day(40)],
+      [titles.undated, null],
+    ]
+    for (const [title, due_on] of made)
+      await fetch(`/api/projects/${projects[0]!.id}/tasks`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({ title, due_on, assignee_ids: [actor.id] }),
+      })
+  }, titles)
+  /* Signing in lands on My Tasks, read before the tasks were made. */
+  await page.getByTestId('tab-my').click()
+  await page.reload()
+
+  /* Never pressed, on a phone: folded, its counts on the heading's line. */
+  const fold = page.getByTestId('stats-fold')
+  await expect(fold).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 })
+  await expect(page.locator('[data-stats-body]')).toHaveAttribute('aria-hidden', 'true')
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('[data-stats-body]')).not.toHaveAttribute('aria-hidden', 'true')
+
+  /* All by default: what is due later is in the list. */
+  const rows = page.locator('[data-mine]')
+  await expect(page.locator('[data-my-due]')).toHaveAttribute('data-my-due', 'all')
+  await expect(rows.filter({ hasText: titles.later })).toBeVisible({ timeout: 15_000 })
+
+  /* Today: the late and today's, the late first; nothing later, nothing undated. */
+  await page.getByTestId('my-due-today').click()
+  await expect(page.locator('[data-my-due]')).toHaveAttribute('data-my-due', 'today')
+  await expect(rows.filter({ hasText: titles.late })).toBeVisible()
+  await expect(rows.filter({ hasText: titles.today })).toBeVisible()
+  await expect(rows.filter({ hasText: titles.later })).toHaveCount(0)
+  await expect(rows.filter({ hasText: titles.undated })).toHaveCount(0)
+  const order = await rows.evaluateAll((els) => els.map((el) => el.textContent ?? ''))
+  expect(order.findIndex((r) => r.includes(titles.late))).toBeLessThan(order.findIndex((r) => r.includes(titles.today)))
+
+  /* Both choices kept on the device: Today, and the numbers opened. */
+  await page.waitForTimeout(300)
+  await page.reload()
+  await expect(page.locator('[data-my-due]')).toHaveAttribute('data-my-due', 'today', { timeout: 15_000 })
+  await expect(rows.filter({ hasText: titles.late })).toBeVisible({ timeout: 15_000 })
+  await expect(rows.filter({ hasText: titles.later })).toHaveCount(0)
+  await expect(page.getByTestId('stats-fold')).toHaveAttribute('aria-expanded', 'true')
+})
+
 test('somebody is put on a project from their own page', async ({ page }) => {
   await login(page)
   await page.getByTestId('nav-members').click()
@@ -5127,7 +5199,9 @@ test('a body is written as a document, and keeps what was written', async ({ pag
   // And the picture is a file of the project, findable where files are.
   await page.getByTestId('close-task').click()
   await page.getByTestId('tool-files').click()
-  /* A picture, so under Images, wherever it is filed. */
+  /* A picture put in a task is an attachment: under All files, and under
+     Images there, wherever it is filed. */
+  await pickSource(page, 'all')
   await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
 })
@@ -6178,7 +6252,9 @@ test('a comment and a message carry a file, and it is a file of the project', as
    * file with its own lifetime. `docs/specs/rich-text.md`.
    */
   await page.getByTestId('tool-files').click()
-  /* Pictures, so under Images, wherever they are filed. */
+  /* Pictures sent on a comment and a message are attachments: under All
+     files, and under Images there, wherever they are filed. */
+  await pickSource(page, 'all')
   await pickType(page, 'images')
   await expect(page.getByText(`shot-${stamp}.png`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText(`room-${stamp}.png`)).toBeVisible()
@@ -8484,6 +8560,58 @@ test('a letter opens the control on the row the cursor is standing on', async ({
   await expect(row.locator('[data-priority]')).toHaveAttribute('data-priority', 'high', {
     timeout: 15_000,
   })
+})
+
+test('three long labels wrap inside their fact and push the facts under them down, over nothing beside them (issue #34)', async ({
+  page,
+}) => {
+  await login(page)
+  await openProject(page, 'Website')
+  const stamp = `${Date.now()}`.slice(-6)
+  const title = `Wrapped ${stamp}`
+  await add(page, 'new-task', title)
+  await page.locator('[data-open-task]').filter({ hasText: title }).click()
+  await expect(page.getByTestId('task-title')).toHaveValue(title, { timeout: 15_000 })
+
+  for (const name of [`bot-reviewed-${stamp}`, `needs-human-review-${stamp}`, `needs-info-${stamp}`]) {
+    await page.locator('[data-labels]').click()
+    await page.getByTestId('label-search').fill(name)
+    await page.getByTestId('label-make').click()
+    await expect(page.locator('[data-labels]')).toContainText(name)
+    if (await page.locator('[data-label-menu]').isVisible()) await page.keyboard.press('Escape')
+  }
+  await expect(page.locator('[data-labels] [data-label]')).toHaveCount(3)
+
+  /* Every chip is inside the fact, the fact is more than one line, and no
+     other fact's box meets it — they ran over Priority beside them. */
+  const laid = await page.evaluate(() => {
+    const fact = (e: Element) => {
+      let at: Element | null = e
+      while (at && !at.querySelector(':scope > [data-fact-label]')) at = at.parentElement
+      return at
+    }
+    const labels = document.querySelector('[data-labels]')
+    const own = labels && fact(labels)
+    if (!own) return null
+    const box = own.getBoundingClientRect()
+    const chips = [...labels.querySelectorAll('[data-label]')].map((c) => c.getBoundingClientRect())
+    const others = [...document.querySelectorAll('[data-fact-label]')]
+      .map((l) => l.parentElement!)
+      .filter((f) => f !== own)
+      .map((f) => f.getBoundingClientRect())
+    const meet = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+    return {
+      inside: chips.every((c) => c.left >= box.left - 1 && c.right <= box.right + 1 && c.bottom <= box.bottom + 1),
+      lines: new Set(chips.map((c) => Math.round(c.top))).size,
+      tall: Math.round(box.height),
+      over: others.some((o) => meet(o, box)) || others.some((o) => chips.some((c) => meet(o, c))),
+    }
+  })
+  expect(laid).not.toBeNull()
+  expect(laid!.inside).toBe(true)
+  expect(laid!.lines).toBeGreaterThan(1)
+  expect(laid!.tall).toBeGreaterThan(36)
+  expect(laid!.over).toBe(false)
 })
 
 test('a label is made where it is needed, offered before it is remade, and shown on the row', async ({ page }) => {

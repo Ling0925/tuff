@@ -20,7 +20,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { seeTemplates, withActor, type Tx } from '../db.js'
 import { facedAs, faceLink, linkFor, linkForReader } from '../storage.js'
-import { fenced, markdown, QUOTED, type Linked } from '../prompt.js'
+import { COPIED_SAID, fenced, markdown, QUOTED, type Linked } from '../prompt.js'
 import { FROM_HOOK_SAID, fromHookLine, fromHookOf } from '../hookTasks.js'
 import { oneLine } from '../text.js'
 import { origin as originOf } from './access.js'
@@ -43,7 +43,7 @@ import {
 import { LISTS_A_PROJECT, pageSize, rangeOf } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
 import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
-import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
+import { armOpening, makeNext, ruleToStore, takeNextBack, waitsForItsDate, type Finished } from '../repeat.js'
 import { used } from './used.js'
 import { notTaking, notTakenAnswer, stoppableHere, type NotTaken } from '../intake.js'
 import { liveStatuses, stopsOn } from '../doing.js'
@@ -299,6 +299,11 @@ const Body = z.object({
   /* How it repeats, or null to stop. Stored
      whole: a part left out is read off the due date it is saved with. */
   repeat: Repeat.nullish(),
+  /* Whether the next one opens when its date comes, done or not.
+     Kept only beside a rule
+     counted from the due date with no time on it; the row turns it off
+     anywhere else (migration 502), and the answer says so. */
+  repeat_on_date: z.boolean().optional(),
   /* The time on it, which wakes the agents on it by itself, or null to take
      it off. A person's, in a session. */
   repeat_at: RepeatAtInput.nullish(),
@@ -328,6 +333,8 @@ const listColumns = (tx: Tx) => tx`
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat,
+             /* Whether the next one opens on its date, and the day it does. */
+             t.repeat_on_date, t.repeat_opens_on,
              /* The time on it, who set it and when it runs next. */
              t.repeat_at, t.repeat_by, t.repeat_run_at,
              /* The start of its description as plain words, kept by the
@@ -1021,7 +1028,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at,
-                        cycle_id, sort_key, repeat, repeat_at, repeat_run_at)
+                        cycle_id, sort_key, repeat, repeat_at, repeat_run_at, repeat_on_date, repeat_opens_by)
       values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${parent},
               ${into_list},
               ${body.data.title}, ${body.data.body ? tx.json(body.data.body as never) : null},
@@ -1031,7 +1038,11 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
               /* Validated and then dropped, as the labels once were: the
                  sprint was in the schema and never in the row. */
               ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null},
-              ${at ? tx.json(at as never) : null}, ${runAt})`
+              ${at ? tx.json(at as never) : null}, ${runAt}, ${body.data.repeat_on_date ?? false},
+              /* Made as whoever turned it on. */
+              ${body.data.repeat_on_date ? ctx.actorId : null})`
+      /* The day its next one opens, when it opens on its date. */
+      if (body.data.repeat_on_date) await armOpening(tx, ctx, id)
       /*
        * The words on it, which this did not write.
        *
@@ -1602,8 +1613,8 @@ tasks.get('/tasks/:id/prompt', async (c) => {
         where parent_id = ${id} and deleted_at is null order by sort_key`,
       /* The day as text: the driver hands a timestamp back as a Date, and
          `.slice` on one made every task with a comment fail to copy. */
-      tx<{ id: string; parent_id: string | null; author: string; body: unknown; day: string }[]>`
-        select c.id, c.parent_id, coalesce(c.said_as, a.name) as author, c.body,
+      tx<{ id: string; parent_id: string | null; author: string; body: unknown; day: string; copied: boolean }[]>`
+        select c.id, c.parent_id, coalesce(c.said_as, a.name) as author, c.body, c.copied_from is not null as copied,
                to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD') as day
         from comment c join actor a on a.id = c.author_id
         where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null
@@ -1660,13 +1671,15 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   if (said.length) {
     const tops = said.filter((s) => !s.parent_id)
     const lines: string[] = []
+    /* A copy's comments say so on their own line, outside the words. */
+    const was = (s: { copied: boolean }) => (s.copied ? ' (copied)' : '')
     for (const top of tops) {
-      lines.push(`**${oneLine(top.author)}**, ${top.day}:\n${fenced(markdown(top.body, link, files))}`)
+      lines.push(`**${oneLine(top.author)}**, ${top.day}${was(top)}:\n${fenced(markdown(top.body, link, files))}`)
       for (const r of said.filter((s) => s.parent_id === top.id)) {
-        lines.push(`↳ **${oneLine(r.author)}** answered, ${r.day}:\n${fenced(markdown(r.body, link, files))}`)
+        lines.push(`↳ **${oneLine(r.author)}** answered, ${r.day}${was(r)}:\n${fenced(markdown(r.body, link, files))}`)
       }
     }
-    out.push('## Comments', lines.join('\n\n'))
+    out.push('## Comments', ...(said.some((s) => s.copied) ? [COPIED_SAID] : []), lines.join('\n\n'))
   }
   if (files.length) {
     out.push(
@@ -1776,6 +1789,7 @@ tasks.patch('/tasks/:id', async (c) => {
           parent_id: string | null
           repeat: unknown
           repeat_next_id: string | null
+          repeat_on_date: boolean
           repeat_at: unknown
           repeat_ran_at: Date | null
           updated_at: Date
@@ -1783,7 +1797,8 @@ tasks.patch('/tasks/:id', async (c) => {
       >`
       select author_id, project_id, list_id, assignee_ids, due_on::text as due_on, starts_on::text as starts_on,
              priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_at, repeat_ran_at, updated_at
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, repeat_on_date, repeat_at,
+             repeat_ran_at, updated_at
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -2135,8 +2150,20 @@ tasks.patch('/tasks/:id', async (c) => {
         repeat_at = case when ${at !== undefined} then ${at ? tx.json(at as never) : null}::jsonb
                          else repeat_at end,
         repeat_run_at = case when ${runAt !== undefined} then ${runAt ?? null}::timestamptz
-                             else repeat_run_at end
+                             else repeat_run_at end,
+        repeat_on_date = case when ${d.repeat_on_date !== undefined} then ${d.repeat_on_date ?? false}
+                              else repeat_on_date end,
+        -- Turned on, it is the sender's: the next ones are made as them.
+        repeat_opens_by = case when ${d.repeat_on_date === true} then ${ctx.actorId}::uuid
+                               else repeat_opens_by end
       where id = ${id}`
+      /* Its rule, its date or its switch changed: the day its next one
+         opens, again. */
+      if (
+        (row.repeat_on_date || d.repeat_on_date) &&
+        (rule !== undefined || d.due_on !== undefined || d.repeat_on_date !== undefined || at !== undefined)
+      )
+        await armOpening(tx, ctx, id)
 
       /*
        * Moving a task takes its parts with it.
@@ -2243,14 +2270,37 @@ tasks.patch('/tasks/:id', async (c) => {
           starts_at: string | null
           ends_at: string | null
           repeat_at: unknown
+          repeat_on_date: boolean
+          repeat_opens_by: string | null
         }[]
       >`select completed_at, list_id, repeat, number, title, body, assignee_ids, priority, due_on::text as due_on,
-             starts_on::text as starts_on, starts_at, ends_at, repeat_at
+             starts_on::text as starts_on, starts_at, ends_at, repeat_at, repeat_on_date, repeat_opens_by
       from task where id = ${id}`
+      /* The switch turned, said as a change of the repeat it belongs to. */
+      if (now && d.repeat_on_date !== undefined && now.repeat_on_date !== row.repeat_on_date) {
+        meta.repeat_on_date = now.repeat_on_date
+        if (meta.repeat === undefined) meta.repeat = now.repeat ?? null
+      }
       let nextId: string | null = null
       let withdrawn: string | null = null
-      /* A task with a time stays one task: finishing it makes no next one. */
-      if (now && row.completed_at === null && now.completed_at !== null && now.repeat && !now.repeat_at && row.parent_id === null) {
+      /* A task with a time stays one task: finishing it makes no next one.
+         One that
+         opens on its date, finished before that date, keeps its rule and
+         makes nothing now: the date makes the next one — "Open on its
+         date". And one that waited, edited so it no longer does
+         — the switch off, the due date taken off, a rule from done, its
+         opener gone — makes it now, as its finish would have: a finished
+         task never holds a rule nobody will act on. */
+      const finishedNow = row.completed_at === null && now?.completed_at != null
+      const waited = row.completed_at !== null && now?.completed_at != null && Boolean(row.repeat) && row.repeat_on_date
+      if (
+        now &&
+        (finishedNow || waited) &&
+        now.repeat &&
+        !now.repeat_at &&
+        row.parent_id === null &&
+        !(now.repeat_on_date && (await waitsForItsDate(tx, id)))
+      ) {
         const finished: Finished = {
           id,
           project_id: row.project_id,
@@ -2265,6 +2315,8 @@ tasks.patch('/tasks/:id', async (c) => {
           starts_at: now.starts_at,
           ends_at: now.ends_at,
           repeat: now.repeat,
+          repeat_on_date: now.repeat_on_date,
+          repeat_opens_by: now.repeat_opens_by,
           list_before: row.list_id,
           key_before: row.sort_key,
           list_now: now.list_id,
@@ -2752,8 +2804,11 @@ tasks.post('/tasks/:id/duplicate', async (c) => {
  * project it goes to, by the person copying, so everything about it is
  * asked the way making a task is: the original is theirs to read (row-level
  * security — another project's, another workspace's or outside a limited
- * token is 404), and `task.create` where it goes, through `can()`. Nothing
- * here reaches past the policies, so there is no definer to say them again.
+ * token is 404), and `task.create` where it goes, through `can()`. Every
+ * row of the copy is written as the copier, through the policies — but the
+ * comments, when asked for: they stay their authors', and are written by
+ * one definer that asks the rules again (`copy_task_comments`, migration
+ * 503; "The comments, when asked").
  *
  * `dry` answers what the copy would be and makes nothing — the window reads
  * it before the press, from the same function the copy is then made by.
@@ -2763,7 +2818,13 @@ const CopyBody = z.object({
   /* Where in it; unsaid, the list of the same name, else the first open one. */
   list_id: z.uuid().nullish(),
   dry: z.boolean().optional(),
+  /* The original's comments too — off unless asked. */
+  comments: z.boolean().optional(),
 })
+
+/* The most comments one copy carries: every row is written in the one request.
+   Its refusal says 1,000 in words, translated as it stands: change both. */
+const COPIED_COMMENTS_MOST = 1000
 
 /* An id as a body carries one — the same pattern `claimFiles` reads with,
    so a node with something else in it is just not a file. */
@@ -2790,7 +2851,7 @@ function withFiles(body: unknown, swap: Map<string, string>): unknown {
   }
 }
 
-type Refusal = 'missing' | 'forbidden' | 'archived' | 'list' | 'subtask' | 'importing' | 'full' | 'board'
+type Refusal = 'missing' | 'forbidden' | 'archived' | 'list' | 'subtask' | 'importing' | 'full' | 'board' | 'comments'
 
 function refused(c: Context, why: Refusal) {
   if (why === 'missing') return c.json(missing, 404)
@@ -2800,6 +2861,13 @@ function refused(c: Context, why: Refusal) {
   if (why === 'subtask') return c.json({ error: { code: 'invalid', message: 'A subtask is copied with its task.' } }, 400)
   if (why === 'full') return c.json(storageRefusal(), 413)
   if (why === 'board') return c.json({ error: { code: 'invalid', message: 'A board keeps no templates.' } }, 400)
+  if (why === 'comments')
+    return c.json(
+      {
+        error: { code: 'too_many_comments', message: 'A task with more than 1,000 comments can’t be copied with them.' },
+      },
+      400,
+    )
   return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
 }
 
@@ -2821,7 +2889,7 @@ async function copyTask(
   id: string,
   o:
     | { duplicate: true; dry: false; template?: { title?: string | undefined } }
-    | { duplicate?: false; target: string; listId?: string | null; dry: boolean },
+    | { duplicate?: false; target: string; listId?: string | null; dry: boolean; comments?: boolean },
 ) {
   const template = o.duplicate ? o.template : undefined
   type Row = {
@@ -2841,9 +2909,11 @@ async function copyTask(
     starts_at: string | null
     ends_at: string | null
     sort_key: string
+    repeat: unknown
+    repeat_at: unknown
   }
   const columns = tx`id, project_id, parent_id, list_id, title, body, number, assignee_ids, due_on, starts_on, priority,
-                     cycle_id, completed_at, starts_at, ends_at, sort_key`
+                     cycle_id, completed_at, starts_at, ends_at, sort_key, repeat, repeat_at`
   /* Read as the person, so what they cannot see is not there. */
   const [from] = await tx<Row[]>`select ${columns} from task where id = ${id} and deleted_at is null`
   if (!from) return 'missing' as const
@@ -2871,7 +2941,7 @@ async function copyTask(
     select id, name, finishes, intake from task_list
     where project_id = ${target} and deleted_at is null order by sort_key`
   const [was] = from.list_id ? await tx<{ name: string }[]>`select name from task_list where id = ${from.list_id}` : []
-  let into: { id: string; name: string } | null =
+  let into: { id: string; name: string; finishes: boolean } | null =
     (same ? lists.find((l) => l.id === from.list_id) : undefined) ??
     lists.find((l) => was && l.name.toLowerCase() === was.name.toLowerCase()) ??
     lists.find((l) => !l.finishes && !l.intake) ??
@@ -2939,13 +3009,51 @@ async function copyTask(
    */
   const shown = new Set<string>()
   for (const t of [from, ...parts]) fileIdsIn(t.body, shown)
-  const files =
-    shown.size && !same
+
+  /*
+   * The comments a copy can take, read as the copier (row-level security:
+   * a comment is read as its task is), on the task and on each part: all
+   * but an agent's question or approval, anything deleted, and words whose
+   * last change was not their author's — and nothing under one of those
+   * (`copy_task_comments` takes the same, by the same rule, and asks
+   * again). Counted for the window either way, with the files their words
+   * show and how many stay for having been edited by somebody else, so
+   * turning the box over reads nothing; their bodies are never read here.
+   */
+  const talk = o.duplicate
+    ? null
+    : (
+        await tx<{ n: number; files: string[]; edited: number }[]>`
+          with recursive said as (
+            select c.id, c.body, 0 as depth from comment c
+            where c.object_type = 'task' and c.object_id = any(${[id, ...parts.map((p) => p.id)]}::uuid[])
+              and c.parent_id is null and c.deleted_at is null and c.choices is null and c.approval_kind is null
+              and (c.changed_by is null or c.changed_by = c.author_id)
+            union all
+            select c.id, c.body, s.depth + 1 from comment c join said s on c.parent_id = s.id
+            where c.object_type = 'task' and c.deleted_at is null and c.choices is null and c.approval_kind is null
+              and (c.changed_by is null or c.changed_by = c.author_id) and s.depth < 50)
+          select (select count(*)::int from said) as n,
+                 coalesce((select array_agg(distinct f #>> '{}') from said, jsonb_path_query(said.body, 'lax $.**.attrs.fileId') f
+                           where jsonb_typeof(f) = 'string'), '{}') as files,
+                 (select count(*)::int from comment c
+                  where c.object_type = 'task' and c.object_id = any(${[id, ...parts.map((p) => p.id)]}::uuid[])
+                    and c.deleted_at is null and c.choices is null and c.approval_kind is null
+                    and c.changed_by is not null and c.changed_by <> c.author_id) as edited`
+      )[0]
+  const inTalk = new Set((talk?.files ?? []).filter((f) => FILE_ID.test(f) && !shown.has(f)))
+  const takeTalk = !o.duplicate && o.comments === true
+  /* Saying something on the copy, which is what carrying a conversation
+     there is: `content.create` where it goes, besides making the task. */
+  if (takeTalk && !allowIn(ctx, 'content.create', target)) return 'forbidden' as const
+  const asked = new Set([...shown, ...inTalk])
+  const carriedFiles =
+    asked.size && !same
       ? await tx<Record<string, unknown>[]>`
         select id, name, body, storage_key, content_type, size_bytes, uploaded_at, checksum, url,
                display_key, display_bytes, pixel_width, pixel_height
         from file
-        where id = any(${[...shown]}::uuid[]) and deleted_at is null
+        where id = any(${[...asked]}::uuid[]) and deleted_at is null
           and project_id = ${from.project_id} and conversation_id is null
           -- Only what the project has: a copy is the project's, and a
           -- document kept to some people, or a picture put into one, must
@@ -2953,6 +3061,25 @@ async function copyTask(
           -- document is that document's and is never re-homed.
           and audience = 'project' and held_by is null`
       : []
+  /* The description's own, and the comments' that the description does not show. */
+  const files = carriedFiles.filter((f) => shown.has(f.id as string) || (takeTalk && inTalk.has(f.id as string)))
+  const talkFiles = carriedFiles.filter((f) => inTalk.has(f.id as string)).length
+
+  /*
+   * The repeat, on the task — never a part's. Not when the copy
+   * lands finished, in a list that finishes its tasks: a finished copy
+   * would hold a rule with nothing to make its next one — no finish to
+   * come, and no switch to open it on its date. A finished task that waits
+   * for its date (`recurring.md`, "Open on its date") is copied as an open
+   * repeating one is: the copy, open, carries the rule. Never the time on it (`repeat_at`):
+   * setting one is a person's act, and whoever sets it gives the work it
+   * wakes — the copier did not, and an agent may not
+   * (`agent-schedule.md`). The window says both.
+   */
+  const landsDone = into?.finishes === true
+  const rule = !o.duplicate && from.repeat && !landsDone ? from.repeat : null
+  /* Nor "Open on its date" (migration 502): its next ones are made as
+     whoever turned it on, which is that person's act, as the time is. */
 
   const [cycle] = from.cycle_id
     ? await tx<{ name: string }[]>`select name from cycle where id = ${from.cycle_id} and deleted_at is null`
@@ -2971,10 +3098,20 @@ async function copyTask(
     labels_dropped: dropped,
     cycle: cycle?.name ?? null,
     assignees_dropped: notOnNames,
-    files: files.length,
+    files: files.filter((f) => shown.has(f.id as string)).length,
     github_to: github?.on === true,
+    /* The comments it can take, and the files they show beyond the description's. */
+    comments: talk?.n ?? 0,
+    comment_files: talkFiles,
+    comments_copied: 0,
+    repeat: rule,
+    repeat_dropped: !o.duplicate && Boolean(from.repeat) && landsDone,
+    repeat_time_left: Boolean(rule && from.repeat_at),
+    /* Comments edited last by somebody other than their author, which stay. */
+    comments_edited: talk?.edited ?? 0,
   }
   if (o.dry) return said
+  if (takeTalk && said.comments > COPIED_COMMENTS_MOST) return 'comments' as const
 
   /* The bytes it adds count against the plan as an upload's would, asked
      under the same lock (`roomFor`). */
@@ -3017,12 +3154,14 @@ async function copyTask(
     const plan = template ? { title: newId === madeId ? (template.title ?? t.title) : t.title } : null
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id, cycle_id,
-                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key, template_at)
+                        title, body, assignee_ids, due_on, starts_on, priority, starts_at, ends_at, sort_key, template_at,
+                        repeat)
       values (${newId}, ${ctx.workspaceId}, ${target}, ${ctx.actorId}, ${parent}, ${list}, ${sprint},
               ${plan ? plan.title : t.title}, ${words ? tx.json(words as never) : null},
               ${plan ? [] : keepOn(t.assignee_ids)}::uuid[], ${plan ? null : t.due_on}, ${plan ? null : t.starts_on},
               ${t.priority}::task_priority,
-              ${plan ? null : t.starts_at}, ${plan ? null : t.ends_at}, ${key}, ${plan ? tx`now()` : null})`
+              ${plan ? null : t.starts_at}, ${plan ? null : t.ends_at}, ${key}, ${plan ? tx`now()` : null},
+              ${newId === madeId && rule ? tx.json(rule as never) : null})`
     /* A template names nobody: whoever it mentions hears when a task made
        from it is written, not now. */
     if (words && !plan) await linkMentionedObjects(tx, ctx, { type: 'task', id: newId }, words)
@@ -3074,6 +3213,22 @@ async function copyTask(
              on conflict (task_id, label_id) do nothing`
   }
 
+  /*
+   * The comments, when asked: copied under their authors' names, each
+   * task's onto its copy, by the one function that may — it takes the two
+   * ids and the files' swap, never words, and asks again that the caller
+   * reads the original and has just made the copy. Nobody is told: no
+   * notification, no line, no webhook, no wake.
+   */
+  let copiedTalk = 0
+  if (takeTalk && said.comments > 0) {
+    const twins = tx.json(Object.fromEntries(swap) as never)
+    for (const [old, fresh] of byOld) {
+      const [r] = await tx<{ n: number }[]>`select copy_task_comments(${old}, ${fresh}, ${twins}) as n`
+      copiedTalk += r?.n ?? 0
+    }
+  }
+
   const [made] = await tx<{ number: number }[]>`select number from task where id = ${madeId}`
   /* Nothing said to anybody: no line, no webhook, no screen told — a
      template is the team's tool, not news. */
@@ -3119,7 +3274,7 @@ async function copyTask(
       })
     }
   }
-  return { ...said, id: madeId, number: made?.number ?? null }
+  return { ...said, id: madeId, number: made?.number ?? null, comments_copied: copiedTalk }
 }
 
 /**
@@ -3489,11 +3644,15 @@ tasks.post('/tasks/:id/copy', async (c) => {
   const ctx = c.get('ctx')
   const body = CopyBody.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  /* A comment said meanwhile can carry the thread past the thousand the
+     count let through: `copy_task_comments` refuses it, and the copy with
+     it, as the count would have. */
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const made = await copyTask(tx, ctx, c.req.param('id'), {
       target: body.data.project_id,
       listId: body.data.list_id ?? null,
       dry: body.data.dry === true,
+      comments: body.data.comments === true,
     })
     if (typeof made === 'string' || !made.id) return made
     /* The copy and its parts as its project's list draws them: copied into
@@ -3503,6 +3662,9 @@ tasks.post('/tasks/:id/copy', async (c) => {
       ...made,
       tasks: [...(await listRows(tx, ctx.actorId, { ids: [made.id] })), ...(await listRows(tx, ctx.actorId, { parent: made.id }))],
     }
+  }).catch((e: unknown) => {
+    if ((e as { code?: string })?.code === '54000') return 'comments' as const
+    throw e
   })
   if (typeof result === 'string') return refused(c, result)
   return c.json(result, body.data.dry ? 200 : 201)
@@ -3681,6 +3843,8 @@ tasks.delete('/tasks/:id', async (c) => {
         starts_at: string | null
         ends_at: string | null
         repeat: unknown
+        repeat_on_date: boolean
+        repeat_opens_by: string | null
         list_id: string | null
         sort_key: string
         parent_id: string | null
@@ -3690,7 +3854,7 @@ tasks.delete('/tasks/:id', async (c) => {
       }[]
     >`
       select author_id, project_id, title, body, number, assignee_ids, priority, due_on, starts_on, starts_at, ends_at,
-             repeat, list_id, sort_key, parent_id, completed_at, repeat_at, template_at
+             repeat, repeat_on_date, repeat_opens_by, list_id, sort_key, parent_id, completed_at, repeat_at, template_at
       from task where id = ${id} and deleted_at is null for update`
     if (!row) return 'missing' as const
     /*
@@ -3758,6 +3922,9 @@ tasks.delete('/tasks/:id', async (c) => {
     const nextId =
       /* A task with a time is not a series: deleting it stops it, and
          putting it back starts it again. */
+      /* Not one finished before its date and waiting for it: it keeps the
+         rule in Recently Deleted and the date still opens the next one, so
+         tidying Done makes nothing early — `recurring.md`. */
       row.repeat && !row.repeat_at && row.parent_id === null && row.completed_at === null
         ? await makeNext(tx, ctx, { ...row, id, list_before: row.list_id, key_before: row.sort_key, list_now: null })
         : null
@@ -3821,7 +3988,8 @@ tasks.post('/tasks/:id/restore', async (c) => {
              or (t.parent_id = p.id and t.deleted_at = p.deleted_at
                  and t.deleted_by is not distinct from p.deleted_by))`
       /* The next one its deleting made goes, and the rule comes back with it.
-       A finished one's next was made by finishing it, and stays. */
+       A finished one's next was made by finishing it, and stays; one that
+       waits for its date made none, and comes back waiting. */
       if (row.completed_at === null) await takeNextBack(tx, ctx, id)
       /* A task with a time starts again from now, rather than running at
          once for a time that passed while it was gone; one that was paused

@@ -1,10 +1,11 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { createReadStream } from 'node:fs'
+import { copyFile, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { dirname, join, resolve } from 'node:path'
 import { keyFor, legacyKey, mac, same } from './auth/keys.js'
-import { configured, send } from './s3.js'
+import { configured, send, sendFile } from './s3.js'
 import { secureAttr } from './tryLocalhost.js'
 
 /**
@@ -70,6 +71,41 @@ export async function put(workspaceId: string, body: Uint8Array, contentType: st
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, body)
   return { key, size: body.byteLength, contentType }
+}
+
+/**
+ * A file on this machine's disk into storage, never read whole — a
+ * workspace's archive. The same key a
+ * `put` makes, under the workspace's own prefix.
+ */
+export async function putFile(workspaceId: string, path: string, contentType: string): Promise<StoredObject> {
+  const key = `${workspaceId}/${randomUUID()}`
+  const { size } = await stat(path)
+  if (bucket) {
+    const r = await sendFile(bucket, key, path, size, contentType)
+    if (!r.ok) throw new Error(`storage: PUT ${r.status} ${r.text}`)
+    return { key, size, contentType }
+  }
+  const to = join(root, key)
+  await mkdir(dirname(to), { recursive: true })
+  await copyFile(path, to)
+  return { key, size, contentType }
+}
+
+/** An object onto this machine's disk, as it streams; false if it is not there. */
+export async function download(key: string, path: string): Promise<boolean> {
+  const opened = await open(key)
+  if (!opened) return false
+  await pipeline(Readable.fromWeb(opened.body as never), createWriteStream(path))
+  return true
+}
+
+/** How large an object is, asked for its first byte only; null if it is not there. */
+export async function sizeOf(key: string): Promise<number | null> {
+  const opened = await open(key, { start: 0, end: 0 })
+  if (!opened) return null
+  await opened.body.cancel().catch(() => {})
+  return opened.size
 }
 
 export async function get(key: string): Promise<Uint8Array | null> {

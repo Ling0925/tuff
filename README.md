@@ -167,10 +167,10 @@ account as the server's owner. No commands after that.
   a million messages in a channel.
 - **Workspaces kept apart by the database**: Postgres row-level security
   holds even if a query has a bug.
-- **Thirteen languages**: English, French, Brazilian Portuguese, Spanish,
+- **Sixteen languages**: English, French, Brazilian Portuguese, Spanish,
   Italian, Russian, Ukrainian, Turkish, Indonesian, Korean, simplified and
-  traditional Chinese, and Armenian. Installs as an app on phones and
-  computers.
+  traditional Chinese, Armenian, Polish, Hindi and Japanese. Installs as an
+  app on phones and computers.
 
 ## Quick start
 

@@ -29,6 +29,7 @@ export const INVITE_DIALOG: Words<typeof en.INVITE_DIALOG> = {
   noProjects: 'Ancora nessun progetto.',
   permissions: 'Permessi',
   permissionsHint: 'Solo chi gestisce questi progetti può concedere più che nuove attività e canali.',
+  inTheWorkspace: 'Nell’area di lavoro',
   copy: 'Copia',
   byHandTitle: 'Questo server non può inviare email',
   byHandHint:

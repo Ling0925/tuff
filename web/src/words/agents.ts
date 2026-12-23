@@ -95,6 +95,15 @@ export const AGENTS = say('agents', 'AGENTS', {
   allowsNone: 'Nothing yet. Approve always on a request adds it here.',
   holdsRunner: 'Its runner refuses pushing, merging and deleting branches until someone approves.',
   holdsNot: 'Tuff records approvals. The agent’s own setup decides whether it waits for them.',
+  /* An agent's switch to push, merge and delete branches without asking. */
+  gitWithoutAsking: 'Push, merge and delete branches without asking',
+  gitWithoutAskingHint: 'Its runner pushes, merges pull requests and deletes branches in every project without asking anyone.',
+  gitWithoutAskingWho: (name: string) => `Only ${name} or the workspace owner can change this.`,
+  gitWithoutAskingFailed: 'Couldn’t change it. Try again.',
+  gitWithoutAskingAsk: (name: string) => `Let ${name} push, merge and delete branches without asking?`,
+  gitWithoutAskingSays:
+    'Its runner will push to any branch, merge pull requests and delete branches in every project it is on, and nobody will be asked first. That includes force-pushing and rewriting the history of the main branch. Turning this off reaches runs already going.',
+  gitWithoutAskingGo: 'Allow',
   /* Whom it takes work from. */
   givesHead: 'Who can give it work',
   givesMe: 'Only me',
@@ -238,7 +247,7 @@ export const AGENTS = say('agents', 'AGENTS', {
   runnerStepConnect: 'Connect',
   runnerStepToken: 'You get its token, shown once, and the command to run.',
   runnerStepRunHead: 'Run the command on your computer',
-  runnerStepRun: 'It waits for work. Claude Code, Codex, Grok Build or Antigravity needs to be installed.',
+  runnerStepRun: 'It waits for work. Claude Code, Codex, Grok Build, Antigravity or OpenCode needs to be installed.',
   runnerStepGiveHead: 'Give it a task',
   runnerStepGive: 'It starts its CLI for each one, and you see the steps on the task.',
   runnerCommand: 'Run this on your computer',

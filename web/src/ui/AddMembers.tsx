@@ -33,6 +33,7 @@ export function AddMembers({
   owner,
   mayInvite,
   mayConnect,
+  sayAbout = null,
   locked,
   start,
   onClose,
@@ -44,6 +45,9 @@ export function AddMembers({
   owner: boolean
   mayInvite: boolean
   mayConnect: boolean
+  /** The workspace's switches, for whoever may say what one person may —
+      the invitation's own words about the person (`useInvite`). */
+  sayAbout?: Record<string, unknown> | null
   /** Agents are held back here, by the edition's answer: the tab says
       what it says rather than connecting. */
   locked?: { to?: string }
@@ -56,7 +60,7 @@ export function AddMembers({
   onAgentChanged?: () => void
 }) {
   const [tab, setTab] = useState<Tab>(mayInvite && start !== 'agents' ? 'people' : 'agents')
-  const invite = useInvite({ projects, owner, onClose, onMade: onInvited, autoFocus: tab === 'people' })
+  const invite = useInvite({ projects, owner, onClose, onMade: onInvited, autoFocus: tab === 'people', sayAbout })
   const connect = useConnect({
     projects: projects.filter((p) => !p.archived_at),
     onClose,

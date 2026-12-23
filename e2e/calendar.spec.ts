@@ -392,7 +392,9 @@ test('on a phone the calendar is a list by day, opened on today', async ({ page 
     await page.waitForTimeout(600)
     await page.screenshot({ path: `${SHOTS}/calendar-phone.png` })
   }
-  /* A row opens its task. */
+  /* A row opens its task. The phone's list is one month, and eleven days on
+     is the next one in the last eleven days of a month: step to it then. */
+  if (plus(s.today, 11).slice(0, 7) !== s.today.slice(0, 7)) await page.getByRole('button', { name: 'Next month' }).click()
   await page.locator(`[data-cal-phone-task="${s.tasks.solo.id}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/calendar/${s.tasks.solo.number}$`))
   await page.goto(`/${s.ws}/${s.slug}/calendar`)

@@ -610,7 +610,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
    * that is too wide — a message edited beside the work, Cancel and Save
    * in a column under an avatar — what stands at the end goes to a line of
    * its own under the tools, which unfold and fold again. Measured rather
-   * than set at a width: the words are in thirteen languages and the tools
+   * than set at a width: the words are in sixteen languages and the tools
    * differ from room to room. Worked out again from the start whenever the
    * row's width or what stands on it changes, in a layout effect, so the
    * row is never painted spilling out of the box first.

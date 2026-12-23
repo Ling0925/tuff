@@ -28,6 +28,9 @@ export const INVITE_DIALOG = say('inviteDialog', 'INVITE_DIALOG', {
   noProjects: 'No projects yet.',
   permissions: 'Permissions',
   permissionsHint: 'Only someone who manages these projects can give more than new tasks and channels.',
+  /* The owner's words about the person, under "Can create" — the person's
+     page's "People" group; "People" here is who is invited. */
+  inTheWorkspace: 'In the workspace',
   copy: 'Copy',
   /* A server of one's own with no mail set up: the invitation's link is
      shown to pass on by hand. */

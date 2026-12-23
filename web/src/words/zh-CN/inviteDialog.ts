@@ -28,6 +28,7 @@ export const INVITE_DIALOG: Words<typeof en.INVITE_DIALOG> = {
   noProjects: '暂无项目。',
   permissions: '权限',
   permissionsHint: '只有管理这些项目的人才能授予创建任务和频道以外的权限。',
+  inTheWorkspace: '在工作区中',
   copy: '复制',
   byHandTitle: '此服务器无法发送邮件',
   byHandHint: '复制每个链接，由你亲自发给对方。每个链接只能使用一次，只对该邮箱有效，7 天后过期。',

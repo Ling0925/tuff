@@ -1,3 +1,5 @@
+import { useRef } from 'react'
+import { ProjectHome } from './project/ProjectHome.jsx'
 import type { ProjectInList } from '@tracker/shared-schema'
 import { numbered, type Numbered, type SharedKind, type TimeSpan } from '../data/route.js'
 import { Tasks } from './Tasks.jsx'
@@ -178,6 +180,8 @@ export function Project({
     wide,
     phone,
     shown,
+    resting,
+    restMoving,
     held,
     setThreadWide,
     objectHead,
@@ -218,6 +222,9 @@ export function Project({
     setDocsType,
     docsWhose,
     setDocsWhose,
+    docsSource,
+    setDocsSource,
+    nothingAtAll,
     inBin,
     openBin,
     docsWords,
@@ -274,6 +281,9 @@ export function Project({
   /* A row in Docs deleted, and offered back.
      Your own always; somebody else's with `file.delete`. */
   const docDeletes = useDocDeletes({ setFiles, load, active: shown === 'files' })
+  /* The file open now, read when a delete asked about earlier goes. */
+  const openNow = useRef(objectId)
+  openNow.current = objectId
   const mayDeleteFile = (authorId: string | undefined) => authorId === meId || can.includes('file.delete')
   /* Renaming and moving a row is changing it: one's own, or anybody's for
      whoever may edit what others made. */
@@ -332,7 +342,8 @@ export function Project({
         waiting,
         warmRooms,
         folded,
-        moving: foldMoving,
+        resting,
+        moving: foldMoving || restMoving,
         slot: foldPlace,
         liftTool,
       })}
@@ -453,7 +464,7 @@ export function Project({
            sat under it and read as the list stopping short of the screen.
            The chat's foot is its typing slot's twenty and four more: the
            twenty-four under the line to write on read as a gap. */
-            className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-[var(--gutter)] ${roomBar ? '' : 'pt-3'} ${shown === 'messages' ? 'pb-1' : 'pb-6'} max-sm:pb-[var(--gutter)] ${held}`}
+            className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-[var(--gutter)] ${roomBar || shown === 'home' ? '' : 'pt-3'} ${shown === 'messages' ? 'pb-1' : 'pb-6'} max-sm:pb-[var(--gutter)] ${held}`}
           >
             {/* Tasks and the Calendar are one screen drawn two ways, so going
                 from one tab to the other keeps what was read. */}
@@ -551,12 +562,17 @@ export function Project({
                 canWrite={canWrite}
                 canEditAny={can.includes('content.edit.said')}
                 mayDelete={mayDeleteFile}
-                onDelete={(f) => {
+                onDelete={(f) =>
                   /* Back to the list it was in, which no longer has it,
-                     with the way to take it back at the foot. */
-                  backToList()
-                  docDeletes.remove(f)
-                }}
+                     with the way to take it back at the foot — once it
+                     goes: a file a body shows is asked about first. Not
+                     if the person has gone on to another file meanwhile. */
+                  void docDeletes.remove(f, {
+                    then: () => {
+                      if (openNow.current === f.id) backToList()
+                    },
+                  })
+                }
                 /* Back to the place it was opened from — a folder, a type
                    — which its own address does not name. */
                 onClose={backToList}
@@ -584,6 +600,9 @@ export function Project({
               setDocsType,
               docsWhose,
               setDocsWhose,
+              docsSource,
+              setDocsSource,
+              nothingAtAll,
               inBin,
               openBin,
               projectId: project.id,
@@ -648,6 +667,17 @@ export function Project({
                 onRoom={(id, how) => onNavigate({ objectId: id }, how)}
                 shared={shared}
                 onShared={(k, id) => onNavigate({ objectId: id, ...(k ? { shared: k } : {}) })}
+              />
+            )}
+
+            {/* Its home, a page of cards. */}
+            {shown === 'home' && (
+              <ProjectHome
+                project={project}
+                canReadActivity={canReadActivity}
+                canSettings={canSettings}
+                revision={revision + beat}
+                onNavigate={onNavigate}
               />
             )}
 

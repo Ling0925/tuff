@@ -984,3 +984,23 @@ test('an agent’s reach is changed on its page: by whoever manages it, checked 
   const text = JSON.stringify(audit.body)
   assert.ok(!text.includes('first-host-key') && !text.includes('sk-ant-routine') && !text.includes('trig_reach'))
 })
+
+/*
+ * A project's people come first and its agents under them, each by name.
+ *
+ * The query said `order by 6`, which was `agent` until `joined` was put
+ * before it; from then it sorted by whether somebody had joined, and an
+ * agent called Claude Code stood above the people in every assignee menu.
+ */
+test('a project lists its people first and its agents under them', async () => {
+  const boss = await makeOwner()
+  const project = await makeProject(boss.ctx, boss.workspaceId, 'Ordered')
+  const made = await send('POST', '/api/agents', boss.token, { name: 'Aardvark', project_ids: [project], reach: 'webhook', url: HOOK })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const listed = (await send('GET', `/api/projects/${project}/members`, boss.token)).body.members as { actor_id: string; agent: boolean }[]
+  assert.deepEqual(
+    listed.map((m) => m.agent),
+    [...listed.filter((m) => !m.agent).map(() => false), ...listed.filter((m) => m.agent).map(() => true)],
+  )
+  assert.equal(listed.at(-1)?.actor_id, made.body.agent_id)
+})

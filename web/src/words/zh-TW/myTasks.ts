@@ -13,4 +13,12 @@ export const MY_TASKS: Words<typeof en.MY_TASKS> = {
   noneSubscribedBody: '你建立或留言的任務會自動追蹤，並顯示在這裡。',
   noActivity: '還沒有動態',
   noActivityBody: '你建立、變更、完成或留言的任務會顯示在這裡，最新的在最前面。',
+  dueAll: '全部',
+  dueToday: '今天',
+  dueWeek: '本週',
+  dueMonth: '本月',
+  noneToday: '今天沒有到期的任務',
+  noneWeek: '本週沒有到期的任務',
+  noneMonth: '本月沒有到期的任務',
+  noneDueBody: '之後到期或沒有截止日期的任務在「全部」中。',
 }

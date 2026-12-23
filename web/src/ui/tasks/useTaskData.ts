@@ -2,6 +2,7 @@ import { defaultTaskList } from '@tracker/shared-schema'
 import { useState, useCallback, useEffect, useRef, useLayoutEffect, useMemo } from 'react'
 import { api, unlessOffline } from '../../data/api.js'
 import { onABoard } from '../../data/boardApi.js'
+import { onASharedBoard } from '../../data/sharedBoard.js'
 import { type What } from '../New.jsx'
 import { useWide, usePhone, holdUntilMoved, type Priority, whoOf } from '../kit.jsx'
 import { seen } from '../TaskDetail.jsx'
@@ -368,8 +369,9 @@ export function useTaskData({
       .catch(unlessOffline(() => setPeople([])))
     /* On a board, an agent arrives with its first write: asked again with
        what the board heard. In a project, people change rarely enough that
-       once is right. */
-  }, [projectId, onABoard() ? revision : 0])
+       once is right. A board shared to the web reads its people with its
+       cards, every minute. */
+  }, [projectId, onABoard() || onASharedBoard() ? revision : 0])
 
   /* The project's cycles, for grouping by one. A
      project with none pays an empty answer once. */

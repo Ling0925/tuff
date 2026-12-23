@@ -15,12 +15,15 @@ import { githubWork } from './githubWork.js'
 import { forgeWork } from './forgeWork.js'
 import { githubOut } from './githubIssues.js'
 import { importWork } from './importWork.js'
+import { exportWork } from './workspaceExport.js'
 import { slackOut, slackUnfurl } from './slackWork.js'
 import { begin, startWatchdog } from './watchdog.js'
 import { sendScheduledDue } from './http/scheduled.js'
 import { publish } from './realtime.js'
 import { schedulePass } from './schedule.js'
+import { openBeforeClearing, openOnDates } from './repeat.js'
 import { releaseSettled } from './settle.js'
+import { sweepCalendarLinks } from './calendarNotice.js'
 
 /**
  * The part of the product that runs when nobody is looking.
@@ -99,6 +102,14 @@ async function pushes(): Promise<void> {
 }
 
 async function purge(): Promise<void> {
+  /* A finished repeating task deleted while it waited for its date makes
+     its next one before the clear-out takes it. */
+  try {
+    const opened = await openBeforeClearing(PURGE_AFTER_DAYS)
+    if (opened > 0) console.log(`worker: opened ${opened} repeating tasks before clearing them`)
+  } catch (e) {
+    console.error('worker: opening repeating tasks before the clear-out failed', e)
+  }
   /* Each job with its own failure: the clear-out stopping used to take
      the orphaned files' removal down with it. */
   try {
@@ -131,13 +142,21 @@ async function purge(): Promise<void> {
   } catch (e) {
     console.error('worker: clearing feedback requests failed', e)
   }
+  /* Calendar links no calendar has read for ninety days, each person told
+     once. */
+  try {
+    const gone = await sweepCalendarLinks()
+    if (gone > 0) console.log(`worker: turned off ${gone} calendar links nothing read for ninety days`)
+  } catch (e) {
+    console.error('worker: turning off unread calendar links failed', e)
+  }
   /* And the two queues, which only ever grew: old notifications, old
      deliveries, spent codes — `124_the_queues_are_cleared_and_claimed.sql`. */
   try {
     const cleared = await asWorker(async (tx) => {
       const [r] = await tx<
         { n: number }[]
-      >`select purge_queues() + github_events_clear() + forge_events_clear() + linear_imports_clear() + slack_clear() as n`
+      >`select purge_queues() + github_events_clear() + forge_events_clear() + linear_imports_clear() + slack_clear() + workspace_exports_expire() as n`
       return r?.n ?? 0
     })
     if (cleared > 0) console.log(`worker: cleared ${cleared} old notifications and deliveries`)
@@ -317,6 +336,20 @@ async function linear(): Promise<void> {
 }
 
 /*
+ * A whole workspace into one archive.
+ * One at a time, on a loop of its own: a large one is minutes of reading
+ * and writing, and nothing else waits behind it.
+ */
+async function exports(): Promise<void> {
+  try {
+    const built = await exportWork()
+    if (built > 0) console.log('worker: built a workspace export')
+  } catch (e) {
+    console.error('worker: an export failed', e)
+  }
+}
+
+/*
  * Reminders of a date, and the day's email of what was not read —
  * `docs/specs/notifications.md`. Every five minutes is close enough to nine
  * o'clock and to "four hours unread" for either to be on time.
@@ -428,8 +461,9 @@ async function hookedRuns(): Promise<void> {
 /*
  * Tasks with a time on their repeat, whose time has come: the agents on
  * them woken as whoever set it. Every
- * thirty seconds, so 09:00 is 09:00 to within half a minute; and the
- * scheduled runs nobody's runner took in time, ended as missed.
+ * thirty seconds, so 09:00 is 09:00 to within half a minute; the
+ * scheduled runs nobody's runner took in time, ended as missed; and the
+ * next ones of repeating tasks that open on their dates.
  */
 async function schedules(): Promise<void> {
   try {
@@ -439,6 +473,14 @@ async function schedules(): Promise<void> {
     if (woke > 0) console.log(`worker: woke ${woke} agents on their schedules`)
   } catch (e) {
     console.error('worker: schedules failed', e)
+  }
+  /* And the repeating tasks whose next one opens on its date, when the
+     date has come. */
+  try {
+    const opened = await openOnDates()
+    if (opened > 0) console.log(`worker: opened ${opened} repeating tasks on their dates`)
+  } catch (e) {
+    console.error('worker: opening repeating tasks on their dates failed', e)
   }
 }
 
@@ -536,6 +578,7 @@ await Promise.all([
   every(DELIVER_EVERY_MS, pushes),
   every(DELIVER_EVERY_MS, github),
   every(5_000, linear),
+  every(10_000, exports),
   every(1_500, slackLoop),
   every(PURGE_EVERY_MS, purge),
   every(5 * 60_000, clock),

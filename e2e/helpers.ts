@@ -625,11 +625,27 @@ export async function pickType(page: Page, type: 'all' | 'docs' | 'images' | 'up
   /* The filters drawn first: a chip counted before Files is on the screen
      is a chip that is not there. */
   await expect(page.getByTestId('docs-filter')).toBeVisible({ timeout: 15_000 })
+  /* Chips, or — on a phone, or a bar too narrow for them — one Filter button. */
   const chip = page.getByTestId('files-type')
-  if (await chip.count()) await chip.click()
+  const chips = await chip.isVisible()
+  if (chips) await chip.click()
   else await page.getByTestId('files-filter').click()
   await page.locator(`[data-files-type="${type}"]`).click()
-  if (await chip.count()) await expect(chip.locator(`[data-type="${type}"]`)).toBeVisible()
+  if (chips) await expect(chip.locator(`[data-type="${type}"]`)).toBeVisible()
+}
+
+/**
+ * Files' choice of files — what was added to Files, or every file, the
+ * ones put into chats, tasks and documents too. A desk's chip, or a phone's Filter sheet.
+ */
+export async function pickSource(page: Page, source: 'files' | 'all') {
+  await expect(page.getByTestId('docs-filter')).toBeVisible({ timeout: 15_000 })
+  const chip = page.getByTestId('files-source')
+  const chips = await chip.isVisible()
+  if (chips) await chip.click()
+  else await page.getByTestId('files-filter').click()
+  await page.locator(`[data-files-source="${source}"]`).click()
+  if (chips) await expect(chip.locator(`[data-source="${source}"]`)).toBeVisible()
 }
 
 export async function drawnWhole(page: Page, selector: string, open: () => Promise<void>, ms = 1200): Promise<number[]> {

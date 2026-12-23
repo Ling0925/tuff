@@ -535,8 +535,8 @@ export function InboxCode({
   onChange: (code: string) => void
   testId: string
   look: { className: string; style: React.CSSProperties }
-  /** What the mail says it is for: `ways` is a way to sign in, `twofa` turning on two-factor authentication, `mail` changing how the server sends email. */
-  purpose?: 'ways' | 'twofa' | 'mail'
+  /** What the mail says it is for: `ways` is a way to sign in, `twofa` turning on two-factor authentication, `mail` changing how the server sends email, `export` the whole workspace leaving. */
+  purpose?: 'ways' | 'twofa' | 'mail' | 'export'
 }) {
   const [sent, setSent] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

@@ -419,6 +419,39 @@ async function byDays(c: Context<{ Variables: Vars }>, which: { projectId: strin
 /** The most times of events one read answers with, across its rows. */
 export const OCCURRENCES_PAGE_MOST = 2000
 
+/**
+ * A project's events on these days, the first `most` by the day each
+ * begins, each with its times among them — the read `byDays` makes, in a
+ * transaction the caller already holds, for a project's home.
+ * The same conditions, so the home shows
+ * no event the Calendar would not.
+ */
+export async function eventsOnDays(
+  tx: Tx,
+  ctx: AuthContext,
+  projectId: string,
+  days: { from: string; to: string },
+  most: number,
+): Promise<ReturnType<typeof listed>[]> {
+  const span = eventDays(days)
+  if (!span) return []
+  const lo = addDays(span.from, -1)
+  const hi = addDays(span.to, 1)
+  const earliest = addDays(lo, -EVENT_DAYS_MOST)
+  const select = (repeating: boolean) => tx`
+    (select ${COLUMNS(tx)} from event e
+     where e.workspace_id = ${ctx.workspaceId} and e.deleted_at is null and e.project_id = ${projectId}
+       and e.first_day <= ${hi}::date
+       ${repeating ? tx`and e.repeat is not null` : tx`and e.repeat is null and e.first_day >= ${earliest}::date and e.last_day >= ${lo}::date`}
+     order by e.first_day, e.id
+     limit ${most})`
+  const rows = await tx<Row[]>`
+    select * from (${select(false)} union all ${select(true)}) x
+    order by first_day, id
+    limit ${most}`
+  return rows.map((r) => listed(ctx, r, span.from, span.to)).filter((e) => e.occurrences.length > 0)
+}
+
 events.get('/projects/:projectId/events', async (c) => {
   if (c.req.query('from') === undefined && c.req.query('to') === undefined) return c.json({ error: { code: 'invalid' } }, 400)
   return byDays(c, { projectId: c.req.param('projectId') })

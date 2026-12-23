@@ -1,11 +1,11 @@
 /* Every test here writes into a temp HOME and hands install a fake `exec`:
    launchctl and systemctl are never run. */
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { main, TOKEN_HINT } from '../src/main.js'
-import { command, LABEL, plistPath, UNIT, unitPath } from '../src/service.js'
+import { command, configOf, LABEL, plist, plistPath, serviceFor, UNIT, unit, unitPath } from '../src/service.js'
 import { configPath } from '../src/settings.js'
 import { tmp } from './helpers.js'
 
@@ -197,4 +197,230 @@ test('started through npx, the service asks npx for the same version rather than
     '--config',
     '/c.json',
   ])
+})
+
+test('the default settings file keeps its names; any other file is a service named after itself', () => {
+  const home = '/Users/anna'
+  const def = serviceFor({ home, file: configPath(home) })
+  assert.deepEqual(def, {
+    file: configPath(home),
+    name: null,
+    label: 'com.usetuff.runner',
+    unit: 'tuff-runner.service',
+    plist: join(home, 'Library', 'LaunchAgents', 'com.usetuff.runner.plist'),
+    unitFile: join(home, '.config', 'systemd', 'user', 'tuff-runner.service'),
+    log: join(home, 'Library', 'Logs', 'tuff-runner.log'),
+  })
+  assert.equal(serviceFor({ home, file: `${home}/.config/tuff/../tuff/runner.json` }).name, null, 'the same file spelled another way')
+
+  const codex = serviceFor({ home, file: `${home}/.config/tuff/runner-codex.json` })
+  assert.equal(codex.label, 'com.usetuff.runner.runner-codex')
+  assert.equal(codex.unit, 'tuff-runner-runner-codex.service')
+  assert.equal(codex.plist, join(home, 'Library', 'LaunchAgents', 'com.usetuff.runner.runner-codex.plist'))
+  assert.equal(codex.unitFile, join(home, '.config', 'systemd', 'user', 'tuff-runner-runner-codex.service'))
+  assert.equal(codex.log, join(home, 'Library', 'Logs', 'tuff-runner-runner-codex.log'))
+})
+
+test('a name launchd and systemd cannot hold is made safe, and a runner.json elsewhere is told apart by its path', () => {
+  const home = '/Users/anna'
+  const name = (file) => serviceFor({ home, file }).name
+  assert.equal(name('/w/my agent@work!.json'), 'my-agent-work')
+  assert.equal(name('/w/--lead\\\\x.JSON'), 'lead-x')
+  assert.equal(name('/w/a..b.json'), 'a.b')
+  assert.equal(name('/w/codex'), 'codex', 'a file not ending in .json keeps its name')
+  assert.equal(name(`/w/${'x'.repeat(300)}.json`).length, 64)
+  for (const n of [name('/w/my agent@work!.json'), name('/w/--lead\\\\x.JSON')]) {
+    assert.match(serviceFor({ home, file: `/w/${n}.json` }).unit, /^tuff-runner-[A-Za-z0-9_.-]+\.service$/)
+  }
+
+  const a = name('/Users/anna/code/a/runner.json')
+  const b = name('/Users/anna/code/b/runner.json')
+  assert.match(a, /^runner-[0-9a-f]{8}$/)
+  assert.match(b, /^runner-[0-9a-f]{8}$/)
+  assert.notEqual(a, b)
+  assert.equal(name('/Users/anna/code/a/Runner.json').toLowerCase().startsWith('runner-'), true)
+  assert.match(name('/w/日本.json'), /^config-[0-9a-f]{8}$/, 'a name that keeps nothing')
+})
+
+test('install with --config writes that file’s own service beside the default’s, and installing it again replaces only its own', async () => {
+  const { home, dir, ran, out, go } = setup('darwin')
+  assert.equal(await go(['install', '--token', 'a']), 0)
+  const def = readFileSync(plistPath(home), 'utf8')
+  const file = join(dir, 'runner-codex.json')
+  ran.length = 0
+  assert.equal(await go(['install', '--token', 'b', '--config', 'runner-codex.json']), 0)
+  const svc = serviceFor({ home, file })
+  const p = readFileSync(svc.plist, 'utf8')
+  assert.match(p, /<string>com\.usetuff\.runner\.runner-codex<\/string>/)
+  assert.ok(p.includes(`<string>--config</string>\n    <string>${file}</string>`))
+  assert.ok(p.includes(`<string>${join(home, 'Library', 'Logs', 'tuff-runner-runner-codex.log')}</string>`))
+  assert.equal(readFileSync(plistPath(home), 'utf8'), def, 'the default service is untouched')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).token, 'b')
+  assert.equal(JSON.parse(readFileSync(configPath(home), 'utf8')).token, 'a')
+  assert.deepEqual(ran, [
+    ['launchctl', 'bootout', 'gui/501/com.usetuff.runner.runner-codex'],
+    ['launchctl', 'bootstrap', 'gui/501', svc.plist],
+  ])
+  assert.ok(out.includes(`It starts now and at every sign-in. Its log: ${svc.log}`), out.join('\n'))
+
+  ran.length = 0
+  assert.equal(await go(['install', '--token', 'c', '--config', file]), 0)
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).token, 'c')
+  assert.deepEqual(ran, [
+    ['launchctl', 'bootout', 'gui/501/com.usetuff.runner.runner-codex'],
+    ['launchctl', 'bootstrap', 'gui/501', svc.plist],
+  ])
+  assert.equal(readFileSync(plistPath(home), 'utf8'), def)
+})
+
+test('on Linux each settings file is its own unit, its log under its own name', async () => {
+  const { home, dir, ran, out, go } = setup('linux')
+  assert.equal(await go(['install', '--token', 'a']), 0)
+  ran.length = 0
+  assert.equal(await go(['install', '--token', 'b', '--config', 'runner-codex.json']), 0)
+  const p = join(home, '.config', 'systemd', 'user', 'tuff-runner-runner-codex.service')
+  const u = readFileSync(p, 'utf8')
+  assert.ok(u.includes(`"--config" "${join(dir, 'runner-codex.json')}"`))
+  assert.match(u, /^Description=Tuff runner \(runner-codex\) — /m)
+  assert.ok(existsSync(unitPath(home)))
+  assert.deepEqual(ran, [
+    ['systemctl', '--user', 'daemon-reload'],
+    ['systemctl', '--user', 'enable', '--now', 'tuff-runner-runner-codex.service'],
+  ])
+  assert.ok(out.includes('It starts now and at every sign-in. Its log: journalctl --user -u tuff-runner-runner-codex.service'))
+})
+
+for (const platform of ['darwin', 'linux']) {
+  test(`a service already installed for another file of the same name is refused, and nothing is written (${platform})`, async () => {
+    const { home, ran, out, go } = setup(platform)
+    const a = join(tmp(), 'runner-codex.json')
+    const b = join(tmp(), 'with space', 'runner-codex.json')
+    assert.equal(await go(['install', '--token', 'a', '--config', a]), 0)
+    const svc = serviceFor({ home, file: a })
+    const path = platform === 'darwin' ? svc.plist : svc.unitFile
+    const before = readFileSync(path, 'utf8')
+    ran.length = 0
+    out.length = 0
+    assert.equal(await go(['install', '--token', 'b', '--config', b]), 1)
+    assert.ok(!existsSync(b), 'the settings file is not written')
+    assert.ok(!existsSync(dirname(b)), 'nor its folder')
+    assert.equal(readFileSync(path, 'utf8'), before)
+    assert.deepEqual(ran, [])
+    out.splice(out.indexOf(TOKEN_HINT), 1)
+    assert.equal(out[0], `${svc.label} is already installed for another settings file, ${a}. Nothing was changed.`)
+    assert.equal(out[1], `To run both, give ${b} another name. To replace that one, remove it first: tuff-runner uninstall --config ${a}`)
+
+    /* Nor is it removed by the other file's uninstall. */
+    out.length = 0
+    assert.equal(await go(['uninstall', '--config', b]), 1)
+    assert.equal(readFileSync(path, 'utf8'), before)
+    assert.deepEqual(ran, [])
+    assert.match(out[1], /^To remove that one, run: tuff-runner uninstall --config /)
+  })
+}
+
+test('uninstall --config takes away that file’s service and no other, with no token or settings to read', async () => {
+  const mac = setup('darwin')
+  await mac.go(['install', '--token', 'a'])
+  await mac.go(['install', '--token', 'b', '--config', 'runner-codex.json'])
+  const file = join(mac.dir, 'runner-codex.json')
+  const svc = serviceFor({ home: mac.home, file })
+  rmSync(file)
+  mac.ran.length = 0
+  mac.out.length = 0
+  assert.equal(await mac.go(['uninstall', '--config', file]), 0)
+  assert.ok(!existsSync(svc.plist))
+  assert.ok(existsSync(plistPath(mac.home)), 'the default service stays')
+  assert.deepEqual(mac.ran, [['launchctl', 'bootout', 'gui/501/com.usetuff.runner.runner-codex']])
+  assert.deepEqual(mac.out, [`Removed ${svc.plist}`])
+
+  mac.out.length = 0
+  assert.equal(await mac.go(['uninstall', '--config', file]), 0)
+  assert.deepEqual(mac.out, [`No service was installed for ${file}.`])
+
+  mac.ran.length = 0
+  assert.equal(await mac.go(['uninstall']), 0)
+  assert.ok(!existsSync(plistPath(mac.home)))
+  assert.deepEqual(mac.ran, [['launchctl', 'bootout', `gui/501/${LABEL}`]])
+
+  const linux = setup('linux')
+  await linux.go(['install', '--token', 'a'])
+  await linux.go(['install', '--token', 'b', '--config', 'runner-codex.json'])
+  linux.ran.length = 0
+  assert.equal(await linux.go(['uninstall', '--config', 'runner-codex.json']), 0)
+  assert.ok(!existsSync(join(linux.home, '.config', 'systemd', 'user', 'tuff-runner-runner-codex.service')))
+  assert.ok(existsSync(unitPath(linux.home)))
+  assert.deepEqual(linux.ran, [
+    ['systemctl', '--user', 'disable', '--now', 'tuff-runner-runner-codex.service'],
+    ['systemctl', '--user', 'daemon-reload'],
+  ])
+})
+
+test('a file an earlier version installed under the default’s name moves to its own service, and the default asks it to first', async () => {
+  const { home, dir, ran, out, go } = setup('darwin')
+  const file = join(dir, 'runner-codex.json')
+  writeFileSync(file, JSON.stringify({ token: 'b' }))
+  /* As 0.8.0 wrote it: the default's label, running another file. */
+  mkdirSync(dirname(plistPath(home)), { recursive: true })
+  writeFileSync(
+    plistPath(home),
+    plist({ args: ['/usr/local/bin/node', '/opt/tuff/bin/runner.js', '--config', file], home, node: '/usr/local/bin/node' }),
+  )
+  const legacy = readFileSync(plistPath(home), 'utf8')
+
+  assert.equal(await go(['install', '--token', 'a']), 1)
+  assert.equal(readFileSync(plistPath(home), 'utf8'), legacy)
+  assert.ok(!existsSync(configPath(home)), 'the default settings file is not written')
+  assert.deepEqual(ran, [])
+  out.splice(out.indexOf(TOKEN_HINT), 1)
+  assert.equal(out[0], `${LABEL} is already installed for another settings file, ${file}. Nothing was changed.`)
+  assert.equal(out[1], `Move that one to a service of its own first, with: tuff-runner install --config ${file}. Then run this again.`)
+
+  out.length = 0
+  assert.equal(await go(['install', '--config', file]), 0)
+  assert.ok(!existsSync(plistPath(home)), 'the old service is gone')
+  const svc = serviceFor({ home, file })
+  assert.ok(existsSync(svc.plist))
+  assert.deepEqual(ran, [
+    ['launchctl', 'bootout', `gui/501/${LABEL}`],
+    ['launchctl', 'bootout', `gui/501/${svc.label}`],
+    ['launchctl', 'bootstrap', 'gui/501', svc.plist],
+  ])
+  assert.ok(out.includes(`Removed ${plistPath(home)}, which ran these settings before as ${LABEL}.`), out.join('\n'))
+
+  assert.equal(await go(['install', '--token', 'a']), 0, 'the default installs now')
+
+  /* Uninstalling the file removes such an old service too. */
+  rmSync(svc.plist)
+  writeFileSync(plistPath(home), legacy)
+  out.length = 0
+  assert.equal(await go(['uninstall', '--config', file]), 0)
+  assert.ok(!existsSync(plistPath(home)))
+  assert.deepEqual(out, [`Removed ${plistPath(home)}`])
+})
+
+test('the settings file a service runs is read back from its plist or unit, whatever its path holds', () => {
+  const home = tmp()
+  const node = '/usr/local/bin/node'
+  for (const file of ['/a/b.json', `/a/with space/q"u'o&t<e>%s\\x.json`]) {
+    const args = [node, '/opt/r.js', '--config', file]
+    const p = join(home, 'x.plist')
+    writeFileSync(p, plist({ args, home, node }))
+    assert.equal(configOf(p), file)
+    const u = join(home, 'x.service')
+    writeFileSync(u, unit({ args, home, node }))
+    assert.equal(configOf(u), file)
+  }
+  assert.equal(configOf(join(home, 'none.plist')), null)
+})
+
+test('a link to the default settings file is a file of its own and never moves the default service', async () => {
+  const { home, dir, go } = setup('darwin')
+  assert.equal(await go(['install', '--token', 'a']), 0)
+  const def = readFileSync(plistPath(home), 'utf8')
+  const link = join(dir, 'agent.json')
+  symlinkSync(configPath(home), link)
+  assert.equal(await go(['install', '--config', link]), 0)
+  assert.equal(readFileSync(plistPath(home), 'utf8'), def)
+  assert.ok(existsSync(serviceFor({ home, file: link }).plist))
 })
