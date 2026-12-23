@@ -3,7 +3,8 @@ import { publish, publishTo } from './realtime.js'
 import { withActor, type Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { notTaking } from './intake.js'
-import { asLanguage, atOf, LOCALES, languageOf, say, type Language } from './words.js'
+import { LOCALES, languageOf, tongueOf, type Tongue } from './words.js'
+import { sentIn } from './sent/index.js'
 
 /**
  * One inbox.
@@ -63,9 +64,9 @@ const RANK: Record<Reason, number> = {
  * The name of whoever is doing the thing, for the line a note carries —
  * and for somebody with none, "somebody" in the words of whoever reads it.
  */
-export async function doer(tx: Tx, actorId: string): Promise<(language: Language) => string> {
+export async function doer(tx: Tx, actorId: string): Promise<(language: Tongue) => string> {
   const [a] = await tx<{ name: string }[]>`select name from actor where id = ${actorId}`
-  return (language) => a?.name ?? (['Somebody', 'Quelqu’un', 'Alguém', '某人'] as const)[atOf(language)]
+  return (language) => a?.name ?? sentIn(language).someone.somebody
 }
 
 /**
@@ -75,260 +76,13 @@ export async function doer(tx: Tx, actorId: string): Promise<(language: Language
  * so it is written once per reader rather than translated on the way out.
  * A plain string is for a line that is the same in every language.
  */
-export type Line = string | null | ((language: Language) => string | null)
+export type Line = string | null | ((language: Tongue) => string | null)
 
 /** The lines themselves, a task being feminine: *terminée*, *attribuée*. */
-export const LINES = (language: Language) =>
-  say(
-    {
-      commented: [
-        (who: string) => `${who} commented`,
-        (who: string) => `${who} a commenté`,
-        (who: string) => `${who} comentou`,
-        (who: string) => `${who} 发表了评论`,
-      ],
-      addedYou: [
-        (who: string) => `${who} added you`,
-        (who: string) => `${who} vous a ajouté`,
-        (who: string) => `${who} adicionou você`,
-        (who: string) => `${who} 添加了你`,
-      ],
-      /* Chosen for a document. */
-      sharedYou: [
-        (who: string) => `${who} shared a document with you`,
-        (who: string) => `${who} a partagé un document avec vous`,
-        (who: string) => `${who} compartilhou um documento com você`,
-        (who: string) => `${who} 与你分享了一个文档`,
-      ],
-      posted: [
-        (who: string) => `${who} posted`,
-        (who: string) => `${who} a publié une annonce`,
-        (who: string) => `${who} publicou um comunicado`,
-        (who: string) => `${who} 发布了公告`,
-      ],
-      replied: [
-        (who: string) => `${who} replied in a thread`,
-        (who: string) => `${who} a répondu dans un fil de discussion`,
-        (who: string) => `${who} respondeu em um tópico`,
-        (who: string) => `${who} 在话题中回复了`,
-      ],
-      gaveYou: [
-        (who: string) => `${who} gave it to you`,
-        (who: string) => `${who} vous l’a attribuée`,
-        (who: string) => `${who} atribuiu a tarefa a você`,
-        (who: string) => `${who} 把它指派给了你`,
-      ],
-      /* A task an incoming webhook made and gave its list's agent — the hook
-         by its name and tool, `Errors (Sentry)`. */
-      hookGaveYou: [
-        (hook: string) => `Webhook ${hook} gave it to you`,
-        (hook: string) => `Le webhook ${hook} vous l’a attribuée`,
-        (hook: string) => `O webhook ${hook} atribuiu a tarefa a você`,
-      ],
-      finished: [
-        (who: string) => `${who} finished it`,
-        (who: string) => `${who} l’a terminée`,
-        (who: string) => `${who} concluiu a tarefa`,
-        (who: string) => `${who} 完成了它`,
-      ],
-      reopened: [
-        (who: string) => `${who} reopened it`,
-        (who: string) => `${who} l’a rouverte`,
-        (who: string) => `${who} reabriu a tarefa`,
-        (who: string) => `${who} 重新打开了它`,
-      ],
-      moved: [
-        (who: string, list: string) => `${who} moved it to ${list}`,
-        (who: string, list: string) => `${who} l’a déplacée dans ${list}`,
-        (who: string, list: string) => `${who} moveu a tarefa para ${list}`,
-        (who: string, list: string) => `${who} 把它移动到了${list}`,
-      ],
-      gave: [
-        (who: string, to: string) => `${who} gave it to ${to}`,
-        (who: string, to: string) => `${who} l’a attribuée à ${to}`,
-        (who: string, to: string) => `${who} atribuiu a tarefa a ${to}`,
-        (who: string, to: string) => `${who} 把它指派给了 ${to}`,
-      ],
-      tookOff: [
-        (who: string, off: string | null) => `${who} took ${off ?? 'the assignee'} off it`,
-        (who: string, off: string | null) => (off ? `${who} a retiré ${off} de la tâche` : `${who} a retiré le responsable`),
-        (who: string, off: string | null) => (off ? `${who} removeu ${off} da tarefa` : `${who} removeu o responsável`),
-        (who: string, off: string | null) => (off ? `${who} 移除了负责人 ${off}` : `${who} 移除了负责人`),
-      ],
-      dated: [
-        (who: string, day: string) => `${who} set the due date to ${day}`,
-        (who: string, day: string) => `${who} a fixé l’échéance au ${day}`,
-        (who: string, day: string) => `${who} definiu o prazo para ${day}`,
-        (who: string, day: string) => `${who} 将到期日设为 ${day}`,
-      ],
-      undated: [
-        (who: string) => `${who} took the due date off`,
-        (who: string) => `${who} a retiré l’échéance`,
-        (who: string) => `${who} removeu o prazo`,
-        (who: string) => `${who} 移除了到期日`,
-      ],
-      wrote: [
-        (who: string) => `${who} wrote in the description`,
-        (who: string) => `${who} a écrit dans la description`,
-        (who: string) => `${who} escreveu na descrição`,
-        (who: string) => `${who} 在描述中写了内容`,
-      ],
-      dueTomorrow: ['Due tomorrow', 'Échéance demain', 'Prazo amanhã', '明天到期'],
-      overdue: [
-        (day: string) => `Overdue since ${day}`,
-        (day: string) => `En retard depuis le ${day}`,
-        (day: string) => `Atrasada desde ${day}`,
-        (day: string) => `自 ${day} 起已逾期`,
-      ],
-      reminder: ['Reminder', 'Rappel', 'Lembrete', '提醒'],
-      /* No room and no words — the room
-         may be one the person can no longer read the name of. */
-      unsent: [
-        'A scheduled message wasn’t sent',
-        'Un message programmé n’a pas été envoyé',
-        'Uma mensagem agendada não foi enviada',
-        '定时消息未能发送',
-      ],
-      /* The handles, never a title, so a lock
-         screen says no more than the inbox's subject does. */
-      unblocked: [
-        (done: string, task: string) => `${done} is done — you can start ${task}`,
-        (done: string, task: string) => `${done} est terminée — vous pouvez commencer ${task}`,
-        (done: string, task: string) => `${done} foi concluída — você pode começar ${task}`,
-        (done: string, task: string) => `${done} 已完成——可以开始 ${task} 了`,
-      ],
-      /* The environment, GitHub's word for
-         where it went, and never the pull request's title. */
-      deployFailed: [
-        (environment: string) => `Deploy to ${environment} failed`,
-        (environment: string) => `Échec du déploiement sur ${environment}`,
-        (environment: string) => `Falha no deploy para ${environment}`,
-      ],
-      /* What an agent woken by it is told: no environment, which is
-         GitHub's text and nobody here wrote. */
-      deployFailedAgent: ['A deploy of this task failed', 'Un déploiement de cette tâche a échoué', 'Um deploy desta tarefa falhou'],
-      /* Never the question itself: a push
-         puts the line on a lock screen. */
-      asked: [
-        (who: string) => `${who} asked a question`,
-        (who: string) => `${who} a posé une question`,
-        (who: string) => `${who} fez uma pergunta`,
-        (who: string) => `${who} 提出了一个问题`,
-      ],
-      askedYou: [
-        (who: string) => `${who} asked you a question`,
-        (who: string) => `${who} vous pose une question`,
-        (who: string) => `${who} fez uma pergunta para você`,
-        (who: string) => `${who} 向你提出了一个问题`,
-      ],
-      answered: [
-        (who: string) => `${who} answered your question`,
-        (who: string) => `${who} a répondu à votre question`,
-        (who: string) => `${who} respondeu à sua pergunta`,
-        (who: string) => `${who} 回答了你的问题`,
-      ],
-      /* Never what it asks to do, for the same reason. */
-      askedApproval: [
-        (who: string, what: string) => `${who} asked for approval: ${what}`,
-        (who: string, what: string) => `${who} a demandé une autorisation : ${what}`,
-        (who: string, what: string) => `${who} pediu uma aprovação: ${what}`,
-      ],
-      asksYouToApprove: [
-        (who: string, what: string) => `${who} asks for your approval: ${what}`,
-        (who: string, what: string) => `${who} vous demande votre autorisation : ${what}`,
-        (who: string, what: string) => `${who} pede sua aprovação: ${what}`,
-      ],
-      /* What an approval of a kind the runner holds lets the agent do — the
-         server's words, never the agent's; any other kind is its key. */
-      approvalGitPush: [
-        'lets it push to the remote, once',
-        'lui permet de pousser vers le dépôt distant, une fois',
-        'permite que ele faça push para o remoto, uma vez',
-      ],
-      approvalBranchDelete: [
-        'lets it delete a branch on the remote, once',
-        'lui permet de supprimer une branche distante, une fois',
-        'permite que ele exclua um branch no remoto, uma vez',
-      ],
-      approvalGithubMerge: [
-        'lets it merge a pull request, once',
-        'lui permet de fusionner une pull request, une fois',
-        'permite que ele faça o merge de um pull request, uma vez',
-      ],
-      handedOff: [
-        'Agents handed this back and forth 3 times. Take a look.',
-        'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',
-        'Agentes passaram isto de um para o outro 3 vezes. Dê uma olhada.',
-        '代理已经连续 3 次来回移交这项工作。请查看。',
-      ],
-      /* An event's participants. Never its name:
-         a push puts the line on a lock screen, and the title says it. */
-      addedToEvent: [
-        (who: string) => `${who} added you to an event`,
-        (who: string) => `${who} vous a ajouté à un événement`,
-        (who: string) => `${who} adicionou você a um evento`,
-      ],
-      movedEvent: [
-        (who: string, day: string) => (day ? `${who} moved an event to ${day}` : `${who} moved an event`),
-        (who: string, day: string) => (day ? `${who} a déplacé un événement au ${day}` : `${who} a déplacé un événement`),
-        (who: string, day: string) => (day ? `${who} moveu um evento para ${day}` : `${who} moveu um evento`),
-      ],
-      cancelledEvent: [
-        (who: string) => `${who} cancelled an event`,
-        (who: string) => `${who} a annulé un événement`,
-        (who: string) => `${who} cancelou um evento`,
-      ],
-      /* Its link changed — the security review of 2 December 2026: where
-         everybody joins is not changed without a word to them. */
-      linkedEvent: [
-        (who: string) => `${who} changed the link of an event`,
-        (who: string) => `${who} a modifié le lien d’un événement`,
-        (who: string) => `${who} alterou o link de um evento`,
-      ],
-      /* Before it starts.
-         Never its name either: the title says it. French from
-         Google Agenda's and Apple's. */
-      startsNow: ['Starts now', 'Commence maintenant', 'Começa agora'],
-      startsInMinutes: [
-        (n: number) => (n === 1 ? 'Starts in 1 minute' : `Starts in ${n} minutes`),
-        (n: number) => (n === 1 ? 'Commence dans 1 minute' : `Commence dans ${n} minutes`),
-        (n: number) => (n === 1 ? 'Começa em 1 minuto' : `Começa em ${n} minutos`),
-      ],
-      startsInHours: [
-        (n: number) => (n === 1 ? 'Starts in 1 hour' : `Starts in ${n} hours`),
-        (n: number) => (n === 1 ? 'Commence dans 1 heure' : `Commence dans ${n} heures`),
-        (n: number) => (n === 1 ? 'Começa em 1 hora' : `Começa em ${n} horas`),
-      ],
-      tomorrowAt: [(time: string) => `Tomorrow at ${time}`, (time: string) => `Demain à ${time}`, (time: string) => `Amanhã às ${time}`],
-      today: ['Today', 'Aujourd’hui', 'Hoje'],
-      tomorrow: ['Tomorrow', 'Demain', 'Amanhã'],
-      /* A task's time came, to the agent it wakes.
-         An agent reads it; nobody's phone does. */
-      scheduledRun: ['It’s time for its scheduled run', 'C’est l’heure de son exécution programmée', 'Chegou a hora da execução agendada'],
-      handoffCap: [
-        'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
-        'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
-        'Agentes passaram trabalho uns para os outros 60 vezes na última hora, então foram pausados. Dê uma olhada.',
-        '代理在过去一小时内互相移交工作 60 次，因此已被暂停。请查看。',
-      ],
-      /* A project's AI budget. The project's
-         name is the push's title; the line says the rest. */
-      aiBudgetWarned: [
-        '80% of this month’s AI budget is used',
-        '80 % du budget IA du mois est utilisé',
-        '80% do orçamento de IA deste mês foi usado',
-      ],
-      aiBudgetReached: [
-        'This month’s AI budget is used up. Agents won’t start new runs until it’s raised or the month ends.',
-        'Le budget IA du mois est épuisé. Les agents ne lanceront plus d’exécutions avant qu’il soit augmenté ou que le mois se termine.',
-        'O orçamento de IA deste mês acabou. Os agentes não vão começar novas execuções até que ele seja aumentado ou o mês termine.',
-      ],
-    },
-    language,
-  )
+export const LINES = (language: Tongue) => sentIn(language).lines
 
 /** A date as a line says it — `3 Nov`, `3 nov.` — read as a day, not a moment. */
-export const shortDay = (on: string | Date, language: Language) =>
+export const shortDay = (on: string | Date, language: Tongue) =>
   new Date(typeof on === 'string' ? `${on.slice(0, 10)}T00:00:00Z` : on).toLocaleDateString(LOCALES[language], {
     day: 'numeric',
     month: 'short',
@@ -819,11 +573,11 @@ export async function notify(
   /* Each reader's language, asked once for all of them and only when a
      line is written per language. */
   const said = [about.what, ...Object.values(about.whatFor ?? {})]
-  const reads = new Map<string, Language>()
+  const reads = new Map<string, Tongue>()
   if (said.some((l) => typeof l === 'function')) {
     const rows = await tx<{ actor_id: string; language: string }[]>`
       select x as actor_id, language_of(x) as language from unnest(${ids}::uuid[]) x`
-    for (const r of rows) reads.set(r.actor_id, asLanguage(r.language))
+    for (const r of rows) reads.set(r.actor_id, tongueOf(r.language) ?? 'en')
   }
   const written = (l: Line | undefined, actor: string): string | null =>
     typeof l === 'function' ? l(reads.get(actor) ?? 'en') : (l ?? null)
@@ -1066,7 +820,7 @@ export async function remind(
   workspaceId: string,
   actorId: string,
   taskId: string,
-  line: string | ((language: Language) => string),
+  line: string | ((language: Tongue) => string),
   kind: 'due' | 'overdue' = 'due',
 ): Promise<void> {
   await withActor(actorId, workspaceId, async (tx) => {

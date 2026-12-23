@@ -6,6 +6,7 @@ import { Icon } from '../icons.jsx'
 import { DateButton, RowActions, notALogin } from '../kit.jsx'
 import { today as todayHere, daysAfter } from '../../data/calendar.js'
 import { type Cycle } from '../ProjectSettings.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * The project itself, rather than what is in it.
@@ -49,7 +50,7 @@ export function CycleRow({ cycle, onChanged }: { cycle: Cycle; onChanged: () => 
           value={name}
           maxLength={200}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && e.currentTarget.blur()}
           onBlur={(e) => {
             const next = e.target.value.trim()
             if (!next || next === cycle.name) return setName(cycle.name)
@@ -162,6 +163,7 @@ export function NewCycle({ projectId, onMade }: { projectId: string; onMade: () 
           aria-label={W.sprintName}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
+            if (isIme(e)) return
             if (e.key === 'Enter') void make()
           }}
           className="h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[var(--accent)]"

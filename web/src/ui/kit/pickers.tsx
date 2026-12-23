@@ -13,6 +13,7 @@ import { Over, Fluid } from './rows.jsx'
 import { inWindow } from './labels.jsx'
 import { Hairline } from './page.jsx'
 import { findField } from './fields.jsx'
+import { isIme } from './ime.js'
 
 /* Who a task is given to, from whatever this window holds of it. A row kept
    from before the list existed — this device's copy for reading offline,
@@ -309,6 +310,7 @@ export function WhoPick({
                         value={typed}
                         onChange={(e) => setTyped(e.target.value)}
                         onKeyDown={(e) => {
+                          if (isIme(e)) return
                           if (e.key === 'Escape') setAt(null)
                           /* Enter takes the only one left, which is what a name
                      typed nearly in full is asking for. */
@@ -464,6 +466,7 @@ export function ProjectPick({
                   value={typed}
                   onChange={(e) => setTyped(e.target.value)}
                   onKeyDown={(e) => {
+                    if (isIme(e)) return
                     if (e.key === 'Enter' && rows.length === 1) {
                       e.preventDefault()
                       setAt(null)

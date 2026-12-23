@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { PLACES, HEADS } from '../../data/words.js'
 import { KIT as W } from '../../words/kit.js'
+import { TASKS } from '../../words/tasks.js'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
 import { Over, Fluid } from './rows.jsx'
@@ -8,6 +9,7 @@ import { inWindow } from './labels.jsx'
 import { Hairline } from './page.jsx'
 import { Dot } from './marks.jsx'
 import { findField } from './fields.jsx'
+import { isIme } from './ime.js'
 
 /**
  * Which sprint, picked from a menu with a field to find one.
@@ -105,6 +107,7 @@ export function CyclePick({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => {
+                if (isIme(e)) return
                 if (e.key === 'Escape') setAt(null)
                 /* Enter takes the first of what is left — what somebody who
                    typed most of a name is asking for. */
@@ -346,7 +349,7 @@ export function ListPick({
         /* The answer is in the name, as the project chip's is: a native
            select says what is chosen when it is read out, and this is
            what stands in for one. */
-        aria-label={W.statusIs(text)}
+        aria-label={TASKS.statusIs(text)}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         data-control

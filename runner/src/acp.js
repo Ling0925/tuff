@@ -58,7 +58,7 @@
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { flat, MCP_NAME, mcpUrl, modelId, sessionId, thinking } from './fields.js'
+import { flat, fullPath, MCP_NAME, mcpUrl, modelId, sessionId, thinking } from './fields.js'
 import { agyServers, claudeServers, jsonc, parseCodexToml, pointsAt, tomlEntries, tomlStringsOf } from './mcp.js'
 import { cut, SEARCHED } from './stream.js'
 
@@ -175,7 +175,7 @@ export function acpArgv(cli, { model, effort, dirs = [], preset = 'careful' } = 
   }
   if (cli === 'cursor') return ['acp']
   if (cli === 'agy') {
-    const more = dirs.filter((d) => typeof d === 'string' && d.startsWith('/') && !/[\0\n\r]/.test(d)).map((d) => `--add-dir=${d}`)
+    const more = dirs.filter((d) => fullPath(d)).map((d) => `--add-dir=${d}`)
     return ['acp', ...more]
   }
   throw new Error(`unknown ACP CLI ${cli}`)

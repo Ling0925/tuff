@@ -12,6 +12,7 @@ import { newestMigration } from './db/migrate.js'
 import { remindChosenDue, remindDue, sendDigests } from './digest.js'
 import { EVENT_REMIND_EVERY_MS, remindEventsDue } from './eventReminders.js'
 import { githubWork } from './githubWork.js'
+import { forgeWork } from './forgeWork.js'
 import { githubOut } from './githubIssues.js'
 import { importWork } from './importWork.js'
 import { slackOut, slackUnfurl } from './slackWork.js'
@@ -56,6 +57,9 @@ mailFrom()
 let stopping = false
 /* When a delivery pass last came round, whatever it found. */
 let turned = Date.now()
+/* When the clear-out last finished a pass, whatever each part of it found —
+   for a server of one's own to tell its owners. Null until the first. */
+let clearedAt: number | null = null
 
 async function deliver(): Promise<void> {
   try {
@@ -131,7 +135,9 @@ async function purge(): Promise<void> {
      deliveries, spent codes — `124_the_queues_are_cleared_and_claimed.sql`. */
   try {
     const cleared = await asWorker(async (tx) => {
-      const [r] = await tx<{ n: number }[]>`select purge_queues() + github_events_clear() + linear_imports_clear() + slack_clear() as n`
+      const [r] = await tx<
+        { n: number }[]
+      >`select purge_queues() + github_events_clear() + forge_events_clear() + linear_imports_clear() + slack_clear() as n`
       return r?.n ?? 0
     })
     if (cleared > 0) console.log(`worker: cleared ${cleared} old notifications and deliveries`)
@@ -249,6 +255,7 @@ async function purge(): Promise<void> {
   } catch (e) {
     console.error('worker: removing files failed', e)
   }
+  clearedAt = Date.now()
 }
 
 /*
@@ -265,6 +272,13 @@ async function github(): Promise<void> {
     if (sent > 0) console.log(`worker: sent ${sent} changes to GitHub`)
   } catch (e) {
     console.error('worker: GitHub events failed', e)
+  }
+  /* And GitLab's and Gitea's, in the same loop. */
+  try {
+    const applied = await forgeWork(20)
+    if (applied > 0) console.log(`worker: applied ${applied} GitLab and Gitea events`)
+  } catch (e) {
+    console.error('worker: GitLab and Gitea events failed', e)
   }
 }
 
@@ -533,6 +547,6 @@ await Promise.all([
   every(30_000, schedules),
   every(5_000, settled),
   /* And the edition's own loops, if it has any. `edition.ts`. */
-  ...edition.jobs({ turned: () => turned }).map((j) => every(j.every, j.run)),
+  ...edition.jobs({ turned: () => turned, cleared: () => clearedAt }).map((j) => every(j.every, j.run)),
 ])
 await closeDb()

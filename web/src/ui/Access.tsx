@@ -4,6 +4,7 @@ import { AFTER_SIGN_IN, api, authHeaders, signInHeaders, Refused, setSession, si
 import { Icon } from './glyphs.jsx'
 import { now } from '../data/words.js'
 import { ACCESS as W } from '../words/access.jsx'
+import { isIme } from './kit/ime.js'
 
 /**
  * The ways in that are not the app itself:
@@ -121,6 +122,7 @@ export function PasswordField({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
+            if (isIme(e)) return
             if (e.key === 'Enter' && onEnter) onEnter(e.currentTarget.value)
           }}
         />

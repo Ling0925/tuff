@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectInList, TaskMoved } from '@tracker/shared-schema'
 import { MORE, PLACES } from '../data/words.js'
-import { TASK_DETAIL as W } from '../words/taskDetail.js'
+import { FORK } from '../data/forkWords.js'
+import { TASK_DETAIL } from '../words/taskDetail.js'
 import { TASKS } from '../words/tasks.js'
 import { api } from '../data/api.js'
 import { recall } from '../data/memory.js'
 import { Button, Dialog, Dot, ListPick, ProjectPick } from './kit.jsx'
 import { Icon, type IconName, ProjectMark as Mark, markOf } from './icons.jsx'
+
+/* The fork's own words for moving, beside the English screen's. */
+const W = { ...TASK_DETAIL, ...FORK }
 
 type TaskList = { id: string; name: string; finishes: boolean; intake: boolean; icon: string; color?: string | null }
 type Moved = TaskMoved

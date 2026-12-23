@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { membersDoor } from '../data/doors.js'
 import { warm, membersReads } from '../data/ahead.js'
 import { readPutAway } from './Projects.jsx'
-import { BAR, HEADS, LOCALE, MAKE, PLACES, SAYS, dayMonth } from '../data/words.js'
+import { BAR, HEADS, MAKE, PLACES, SAYS, dayMonth, weekday } from '../data/words.js'
 import { CHANNELS as CH } from '../words/channels.js'
 import { clockIn, daysFromToday } from '../data/zone.js'
 import { timeOf } from './RemindMe.jsx'
@@ -13,10 +13,11 @@ import { NewButton } from './New.jsx'
 import { Avatar, Badge, COLUMN_MS, Fluid, GroupLabel, Over, Resizer, Row } from './kit.jsx'
 import { foldSlot, useFold } from './project/fold.js'
 import { FoldToggle } from './project/foldToggle.jsx'
-import { ThemeButton, WorkspaceMenu } from './TopBar.jsx'
+import { WorkspaceMenu } from './TopBar.jsx'
 import { useReorder } from './useReorder.js'
 import { cappedRows, landing } from './capped.js'
 import { Icon, ProjectMark, markOf, markRadius } from './icons.jsx'
+import { StarCard } from './StarCard.jsx'
 
 export type View =
   | 'my'
@@ -27,7 +28,6 @@ export type View =
   | 'projects'
   | 'chat'
   | 'settings'
-  | 'account'
   | 'more'
   | 'admin'
   | 'instance'
@@ -134,7 +134,7 @@ export function mutedWords(iso: string): string {
   if (n === 1) return CH.mutedUntil(CH.tomorrowAt(time))
   const c = clockIn(at)
   const noon = new Date(c.y, c.m - 1, c.d, 12)
-  const day = n < 7 ? noon.toLocaleDateString(LOCALE, { weekday: 'short' }) : dayMonth(noon, c.y !== clockIn(new Date()).y)
+  const day = n < 7 ? weekday(noon) : dayMonth(noon, c.y !== clockIn(new Date()).y)
   return CH.mutedUntil(CH.dayAt(day, time))
 }
 
@@ -221,8 +221,6 @@ export function Sidebar({
   moving,
   workspace,
   onMake,
-  onWorkspaceSettings,
-  workspaceSettingsAway = null,
 }: {
   view: View
   project: string | null
@@ -248,15 +246,10 @@ export function Sidebar({
   moving: boolean
   /** Said when something in here was chosen, so a drawer can shut itself. */
   onLeave: () => void
-  /** On a phone the drawer carries what the bar carries on a wide screen:
-      the workspace, making a task, the theme. */
+  /** Narrower than 1024 the drawer carries what the bar carries on a wide
+      screen: the workspace and making a task. `docs/specs/narrow.md`. */
   workspace?: { id: string; name: string; mark_icon?: string | null; mark_tint?: number | null; icon_url?: string | null }
   onMake?: () => void
-  /** This workspace's settings, for whoever may change something there. */
-  onWorkspaceSettings?: (() => void) | undefined
-  /** Or their address at usetuff.com, where a workspace's own domain keeps
-      them shut — `doorsAway`. */
-  workspaceSettingsAway?: string | null | undefined
   onView: (v: View) => void
   onProject: (id: string) => void
   /**
@@ -483,10 +476,10 @@ export function Sidebar({
           is the bar across the top now, because none of it is a place in
           this workspace. */}
         {/*
-        On a phone, what the bar carries on a wide screen: which workspace,
-        making a task, the theme. The bar there is the place's name and the
-        three things reached for most; these are reached for less, and the
-        drawer is one press away.
+        Narrower than 1024, what the bar carries on a wide screen: which
+        workspace, and making a task. The theme was here too, and is a line
+        in Settings › Preferences now, behind the bar's gear.
+        `docs/specs/narrow.md`.
       */}
         {!wide && workspace && (
           <div data-drawer-head className="flex flex-col gap-1 px-1 pb-2">
@@ -498,15 +491,6 @@ export function Sidebar({
                 shut={false}
                 ground="var(--chrome)"
                 mayMake={can.includes('workspace.create')}
-                onSettings={
-                  onWorkspaceSettings
-                    ? () => {
-                        onWorkspaceSettings()
-                        onLeave()
-                      }
-                    : undefined
-                }
-                settingsAway={workspaceSettingsAway}
               />
             </div>
             {onMake && (
@@ -526,7 +510,6 @@ export function Sidebar({
                 <span className="min-w-px flex-1 truncate">{MAKE.newTask}</span>
               </button>
             )}
-            <ThemeButton row />
           </div>
         )}
         <Group first>
@@ -660,7 +643,7 @@ export function Sidebar({
           one: the plus on the heading is the way, and the screen beside it
           is the first project's name and button. A New project row under
           the heading was a third door to the same room. */}
-        {loaded && projects.length === 0 && !can.includes('project.create') && <Empty>{SAYS.noneYet}</Empty>}
+        {loaded && projects.length === 0 && !can.includes('project.create') && !(wide && shut) && <Empty>{SAYS.noneYet}</Empty>}
 
         {/*
         Every room this person is in, flat.
@@ -826,14 +809,19 @@ export function Sidebar({
           </div>
         )}
         {/* Said only once it is known. "No conversations" while they are still
-          arriving is a claim the interface is not in a position to make. */}
-        {loaded && rooms.length === 0 && <Empty>{SAYS.noConversations}</Empty>}
+          arriving is a claim the interface is not in a position to make. A
+          column narrowed to its glyphs has no room for a sentence and says
+          nothing; the empty group says it. */}
+        {loaded && rooms.length === 0 && !(wide && shut) && <Empty>{SAYS.noConversations}</Empty>}
 
         {/* Nothing under the work. Settings was the last row of the
           column and is the one row in it that is not a place in this
           workspace, so it went up to the bar with the rest of what is
           about the window. */}
       </div>
+      {/* Under the list, not in it: on a server of one's own, once, the ask
+          for a star. */}
+      <StarCard shut={wide && shut} />
     </aside>
   )
 }

@@ -1,4 +1,5 @@
 import { ProjectGithub } from './Github.jsx'
+import { ProjectForge } from './Forge.jsx'
 import { WeekSettings } from './projectSettings/week.jsx'
 import { ProjectSlack } from './Slack.jsx'
 import { FeedbackSettings } from './FeedbackSettings.jsx'
@@ -632,6 +633,9 @@ export function ProjectSettings({
             sample, which anybody on it deletes for good in one press: the
             server refuses it one. */}
         {tools.includes('tasks') && !project.sample && <ProjectGithub projectId={project.id} may={mayLinkOut} />}
+
+        {/* Or on GitLab or Gitea, with a token. */}
+        {tools.includes('tasks') && !project.sample && <ProjectForge projectId={project.id} may={mayLinkOut} />}
 
         {/* The Slack channel it posts its news to. */}
         <ProjectSlack projectId={project.id} may={mayLinkOut} />

@@ -1,5 +1,5 @@
 import { type Named } from '../../data/doc.js'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { BAR } from '../../data/words.js'
 import { Icon } from '../glyphs.jsx'
 import { api } from '../../data/api.js'
@@ -7,8 +7,9 @@ import { type Attached } from '../../data/upload.js'
 import { useLinkCard } from '../../data/linkCard.js'
 import { type Card, LinkCard } from '../LinkCard.jsx'
 import { Avatar, NotTold } from './avatar.jsx'
-import { useAttach } from './attach.jsx'
+import { type Pasted, useAttach } from './attach.jsx'
 import { notALogin } from './fields.jsx'
+import { isIme } from './ime.js'
 
 /**
  * A line to write on at the foot of a conversation.
@@ -61,6 +62,7 @@ export function useNaming(value: string, onChange: (v: string) => void, people: 
   }
   /** The list's keys, taken before the line's own; true when one was. */
   const key = (e: React.KeyboardEvent): boolean => {
+    if (isIme(e)) return false
     if (!open) return false
     if (e.key === 'ArrowDown') setCalled((i) => (i + 1) % callable.length)
     else if (e.key === 'ArrowUp') setCalled((i) => (i - 1 + callable.length) % callable.length)
@@ -135,6 +137,29 @@ export function Composer({
   people?: readonly { actor_id: string; name: string; avatar_url?: string | null | undefined }[]
 }) {
   const attach = useAttach(projectId)
+  /*
+   * A long paste put back as words — Paste as text, `long-paste.md`. Into
+   * the field at its caret, as the paste would have gone: one line, so its
+   * line breaks are spaces, as a one-line field takes any paste. Read from
+   * the field and not from `value`, which is the paste's render, not now's.
+   */
+  const field = useRef<HTMLInputElement>(null)
+  const change = useRef(onChange)
+  change.current = onChange
+  const putBack = (p: Pasted) => {
+    const el = field.current
+    if (!el) return
+    const words = p.text.replace(/\r?\n/g, ' ')
+    const now = el.value
+    const from = el.selectionStart ?? now.length
+    const to = el.selectionEnd ?? from
+    change.current(now.slice(0, from) + words + now.slice(to))
+    const at = from + words.length
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(at, at)
+    })
+  }
   /* The card for an address in the line, shown under it and sent with it
      unless taken off. */
   const link = useLinkCard(value)
@@ -182,17 +207,26 @@ export function Composer({
   }
   /* Something to send: words, or a file, or both. A line with a picture on
      it and nothing typed is a thing somebody meant to send. */
-  const ready = value.trim() !== '' || attach.held.length > 0
-  const send = () => {
-    if (!ready) return
-    onSend(
-      value,
-      attach.spend(),
-      named.filter((n) => value.includes(n.label)),
-      link.card,
-    )
-    setNamed([])
-    link.reset()
+  const ready = value.trim() !== '' || attach.held.length > 0 || attach.uploading
+  /* One send at a time: a second Enter while a file is waited for would
+     send the same words twice. */
+  const sending = useRef(false)
+  const send = async () => {
+    if (!ready || sending.current) return
+    sending.current = true
+    try {
+      const words = value
+      const these = named.filter((n) => value.includes(n.label))
+      const card = link.card
+      /* A file still going up — a long paste goes up only now — is waited
+         for, and goes with the words rather than after them. */
+      if (attach.uploading) await attach.ready()
+      onSend(words, attach.spend(), these, card)
+      setNamed([])
+      link.reset()
+    } finally {
+      sending.current = false
+    }
   }
   /* @ names a person of the project, as it does in a room —
      `useNaming`. */
@@ -247,7 +281,7 @@ export function Composer({
         className="flex h-10 w-full items-center gap-2 pr-2 pl-2 bg-track"
         style={{ borderRadius: 20 }}
         onPaste={(e) => {
-          if (attach.take(e.clipboardData)) e.preventDefault()
+          if (attach.take(e.clipboardData, putBack)) e.preventDefault()
         }}
         onDragOver={(e) => projectId && e.preventDefault()}
         onDrop={(e) => {
@@ -257,6 +291,7 @@ export function Composer({
         {attach.clip}
         <input
           {...notALogin}
+          ref={field}
           data-testid={testId}
           autoFocus={autoFocus}
           className="min-w-px flex-1 bg-transparent text-base outline-none placeholder:text-[var(--ink-3)]"
@@ -267,6 +302,7 @@ export function Composer({
           // From the field, never from state: pressing Enter in the same
           // movement as the last keystroke used to send the render before it.
           onKeyDown={(e) => {
+            if (isIme(e)) return
             if (call.key(e)) return
             if (listing) {
               if (e.key === 'ArrowDown') {
@@ -286,13 +322,13 @@ export function Composer({
               if (e.key === 'Escape') return setFound([])
             }
             if (e.key !== 'Enter') return
-            if (e.currentTarget.value.trim() || attach.held.length > 0) send()
+            if (e.currentTarget.value.trim() || attach.held.length > 0 || attach.uploading) void send()
           }}
         />
         {beside}
         <button
           aria-label={BAR.send}
-          onClick={send}
+          onClick={() => void send()}
           className="flex shrink-0 items-center"
           style={{ color: ready ? 'var(--accent)' : 'var(--n-5)' }}
         >

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { isWeekendIn, isoDayOf, leadOf, useWeek, weekOrder } from '../../data/week.js'
 import { createPortal } from 'react-dom'
-import { LOCALE, HEADS } from '../../data/words.js'
+import { HEADS, monthName, shortDay, weekday } from '../../data/words.js'
 import { KIT as W } from '../../words/kit.js'
 import { Icon } from '../glyphs.jsx'
 import { Glass } from '../Glass.jsx'
@@ -10,6 +10,7 @@ import { inWindow } from './labels.jsx'
 import type { Repeat, RepeatAt } from '@tracker/shared-schema'
 import { REPEAT, repeatSaid } from '../../words/repeat.js'
 import { RepeatPanel, RepeatMark, PANEL_HEIGHT, PANEL_WIDTH } from './repeat.jsx'
+import { isIme } from './ime.js'
 
 /**
  * How the date repeats, when the date is a task's due date.
@@ -41,9 +42,9 @@ export type RepeatField = {
  */
 /* Each ISO day's letter, in the language the screen reads in — `M T W` in
    English, `L M M` in French. 1 January 2024 was a Monday. */
-const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i, 12).toLocaleDateString(LOCALE, { weekday: 'narrow' }))
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) => weekday(new Date(2024, 0, 1 + i, 12), 'narrow'))
 /** `November 2026`, `novembre 2026`. */
-const monthAndYear = (d: Date) => d.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })
+const monthAndYear = (d: Date) => monthName(d, 'long', { year: true })
 
 /** `2026-11-20`, which is what the server speaks, from a local date. */
 export function asDay(d: Date): string {
@@ -129,6 +130,7 @@ export function CalendarMenu({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the keys walk from the cursor; take and onClose are the opener's, read when a key is pressed
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (isIme(e)) return
       /* Heard first and kept: inside a dialog, Escape is the calendar's
          before it is the dialog's — one press, one thing closed. With the
          repeat panel open, that panel is the one thing. */
@@ -551,9 +553,5 @@ export function DateButton({
 /** `16 Oct`, or `16 Oct 2025` when it is not this year. */
 export function writtenDay(on: string): string {
   const d = fromDay(on)
-  return d.toLocaleDateString(LOCALE, {
-    day: 'numeric',
-    month: 'short',
-    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
-  })
+  return shortDay(d, { year: d.getFullYear() !== new Date().getFullYear() })
 }

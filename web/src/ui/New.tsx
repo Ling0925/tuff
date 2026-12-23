@@ -51,6 +51,7 @@ import {
   type Placed,
   type Priority,
   notALogin,
+  isIme,
 } from './kit.jsx'
 
 /**
@@ -592,6 +593,7 @@ function Maker({ what, d, setD, onClose, onMade }: MakerProps) {
              bug shipped once in the field this replaces. */
           onChange={(e) => set({ title: e.target.value })}
           onKeyDown={(e) => {
+            if (isIme(e)) return
             if (e.key === 'Enter') {
               e.preventDefault()
               void submit({ ...d, title: e.currentTarget.value })
@@ -891,7 +893,7 @@ export function Writing<D extends Written>({
             if (text.includes('\n') && onPasteList?.(text)) e.preventDefault()
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
+            if (isIme(e)) return
             if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) {
               e.preventDefault()
               void submit({ ...d, title: e.currentTarget.value })

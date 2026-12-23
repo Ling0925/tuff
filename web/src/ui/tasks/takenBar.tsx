@@ -1,4 +1,5 @@
 import { MORE, ACTS, FACTS } from '../../data/words.js'
+import { FORK } from '../../data/forkWords.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { Status, PriorityPick, WhoPick, LabelPick, CyclePick } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
@@ -160,7 +161,7 @@ export function takenBar({
                   that takes the work off the screen. */}
               <button data-testid="taken-move" onClick={() => startMove([...taken])} className={ACT}>
                 <Icon name="chevR" size={16} />
-                <span className="text-base">{ACTS.moveToProject}</span>
+                <span className="text-base">{FORK.moveToProject}</span>
               </button>
               <button
                 data-testid="taken-delete"

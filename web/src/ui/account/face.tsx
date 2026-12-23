@@ -8,6 +8,7 @@ import { PASSWORD_MIN, PasswordField } from '../Access.jsx'
 import { SectionHead, Panel, Avatar, quietLook, Hairline, Dialog, Button } from '../kit.jsx'
 import { type Address, field, fieldStyle, EMAIL } from '../Account.jsx'
 import { Line } from './line.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * The person: their picture, their name, their address and what they do.
@@ -162,7 +163,7 @@ export function Face({
             maxLength={200}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && e.currentTarget.blur()}
             // Read from the field: leaving it in the same tick as the last
             // keystroke would send what was there before.
             onBlur={async (e) => {
@@ -186,7 +187,7 @@ export function Face({
             placeholder={W.titleExample}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && e.currentTarget.blur()}
             onBlur={async () => {
               if (title.trim() === sent.current.title) return
               sent.current.title = title.trim()

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Icon, type IconName } from './glyphs.jsx'
 import { notALogin } from './kit.jsx'
+import { isIme } from './kit/ime.js'
 
 /** Which of the five ways in this is. See `CreateButton`. */
 export type Variant = 'accent' | 'plain' | 'round' | 'row' | 'quiet' | 'bare'
@@ -86,6 +87,7 @@ export function Create({
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onKeyDown={(e) => {
+        if (isIme(e)) return
         if (e.key === 'Enter') void submit(e.currentTarget.value)
         if (e.key === 'Escape') {
           setDraft('')

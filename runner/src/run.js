@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { aliasesOf, allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
@@ -457,7 +457,7 @@ export function guardPaths(folders) {
     for (const m of text.matchAll(/^\s*hookspath\s*=\s*"?([^"\n]+?)"?\s*$/gim)) {
       const p = m[1].trim()
       const home = process.env.HOME || homedir()
-      within(p.startsWith('/') ? p : p === '~' || p.startsWith('~/') ? join(home, p.slice(1)) : join(top, p))
+      within(isAbsolute(p) ? p : p === '~' || p.startsWith('~/') ? join(home, p.slice(1)) : join(top, p))
     }
   }
   for (const d of folders) {
@@ -847,7 +847,7 @@ export function startRun({
     let keys = []
     /* In the configured folder and every folder the Mac app gives the run beside it. */
     const folders = [settings.dir, ...(Array.isArray(settings.add_dirs) ? settings.add_dirs : [])].filter(
-      (d) => typeof d === 'string' && d.startsWith('/'),
+      (d) => typeof d === 'string' && isAbsolute(d),
     )
     for (const d of folders) {
       try {
@@ -882,7 +882,7 @@ export function startRun({
       home,
       /* The person's own Claude Code folder too — its settings, plugins and the shell snapshots it sources before each command, all but its memory — and `~/.claude.json`, with the MCP servers a later session starts. */
       guarded: [mcp?.dir, join(home, '.claude'), join(home, '.claude.json'), env.CLAUDE_CONFIG_DIR].filter(
-        (d) => typeof d === 'string' && d.startsWith('/'),
+        (d) => typeof d === 'string' && isAbsolute(d),
       ),
     })
     return room.socket

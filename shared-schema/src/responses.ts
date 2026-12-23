@@ -277,6 +277,18 @@ export const ProjectInList = Project.partial({
     .optional(),
 })
 
+/**
+ * The 👍 on a task. How many, who in the order they
+ * voted, and their names beside them, as a reaction says its `actors` and
+ * `names`. On every task a list, a write or `GET /api/tasks/:id` answers;
+ * optional, so an answer from a server before migration 486 decodes.
+ */
+const TaskVoteFields = {
+  votes: z.number().int().optional(),
+  voter_ids: z.array(Uuid).optional(),
+  voter_names: z.array(z.string()).optional(),
+}
+
 /** A task as a list answers it: the row, with the names it is read beside. */
 export const TaskInList = Task.partial({
   created_at: true,
@@ -286,6 +298,7 @@ export const TaskInList = Task.partial({
 }).extend({
   author_name: z.string().optional(),
   author_avatar_url: SignedLink.nullable().optional(),
+  ...TaskVoteFields,
 })
 
 /** A message, with its author's face — `docs/specs/avatar.md`. */
@@ -779,6 +792,33 @@ export const Instance = z.object({
 })
 export type ServerRelease = z.infer<typeof ServerRelease>
 export type ServerVersion = z.infer<typeof ServerVersion>
+/**
+ * Whether a server of one's own is working, for its owners —
+ * `GET /api/instance/health`.
+ * Booleans, times and words only: never a path, a bucket, an environment
+ * value or an address.
+ */
+export const InstanceHealth = z.object({
+  /** The worker's last beat (once a minute) and its last clear-out (hourly). */
+  worker: z.object({
+    seen_at: z.string().nullable(),
+    cleared_at: z.string().nullable(),
+    /** Seen in the last three minutes, by the database's clock. */
+    alive: z.boolean(),
+    /** Cleared out in the last two hours. */
+    clearing: z.boolean(),
+  }),
+  /** A probe that saves, reads back and deletes a few bytes, and which step failed, if any. */
+  storage: z.object({
+    kind: z.enum(['disk', 'bucket']),
+    failed: z.enum(['write', 'read', 'remove']).nullable(),
+  }),
+  /** `APP_URL` against the origin the page sent in `?origin=`; `unset` only off production. */
+  app_url: z.enum(['same', 'other', 'unset']),
+  /** Whether the newest migration this build carries has run. */
+  database: z.object({ current: z.boolean() }),
+})
+export type InstanceHealth = z.infer<typeof InstanceHealth>
 /** `POST /api/instance/test-letter`: whether the letter left, and whether mail is set up at all. */
 export const InstanceLetter = z.object({ sent: z.boolean(), mail: z.boolean() })
 
@@ -1029,6 +1069,7 @@ export const TaskInProject = z.object({
   repeat_at: RepeatAt.nullable().optional(),
   repeat_by: Uuid.nullable().optional(),
   repeat_run_at: z.string().nullable().optional(),
+  ...TaskVoteFields,
 })
 /** One *blocked by* between two tasks of a project: `task_id` waits on
  *  `blocked_by`. */
@@ -1345,6 +1386,15 @@ export const TaskInDetail = Task.partial({
   /** The sprint it is in. */
   cycle_id: Uuid.nullable().optional(),
   decided_at: z.string().nullable().optional(),
+  ...TaskVoteFields,
+  /** Each emoji on it once, with who put it there and their names in the
+      same order, in the order they first arrived — a comment's reactions,
+      on the task. The plain 👍 among them is its vote, read from the same
+      rows as `votes`. On `GET /api/tasks/:id`; absent from a server before
+      migration 493. */
+  reactions: z
+    .array(z.object({ emoji: z.string(), actors: z.array(z.string()), names: z.array(z.string()).optional() }))
+    .optional(),
 })
 
 /** Time logged on something, with who logged it. */
@@ -1883,6 +1933,8 @@ export const TaskRead = z.object({
     .optional(),
   /** The incoming webhook that made it, or null. Absent from a server before migration 454. */
   from_hook: TaskFromHook.nullable().optional(),
+  /** What GitLab or Gitea says about it. Absent from a server before migration 489. */
+  forge: z.object({ changes: z.array(z.lazy(() => ChangeOnTask)) }).optional(),
 })
 
 /** A pull request that names a task, as GitHub last said it stands. */
@@ -1930,6 +1982,33 @@ export const PullOnTask = z.object({
   deploys: z.array(z.lazy(() => PullDeploy)).optional(),
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
+
+/**
+ * A merge request (GitLab) or pull request (Gitea) that names a task, as
+ * the host last said it stands. Its words are
+ * strings, so a host or a state added later decodes.
+ */
+export const ChangeOnTask = z.object({
+  /** `gitlab` or `gitea`. */
+  host: z.string(),
+  /** GitLab's `!7`, Gitea's `#7`: the number, without its mark. */
+  number: z.number().int(),
+  title: z.string(),
+  url: z.string(),
+  /** `open`, `closed` or `merged`. */
+  state: z.string(),
+  draft: z.boolean(),
+  /** `requested`, `approved`, `changes`, or none yet. */
+  review: z.string().nullable(),
+  /** `pending`, `success`, `failure`, or none reported. */
+  checks: z.string().nullable(),
+  author_login: z.string().nullable(),
+  head_ref: z.string().nullable(),
+  /** Whether it says it closes the task — "Fixes RED-12". */
+  closes: z.boolean(),
+  repo_name: z.string(),
+})
+export type ChangeOnTask = z.infer<typeof ChangeOnTask>
 
 /** One environment's latest deploy of a merged pull request. */
 export const PullDeploy = z.object({
@@ -2839,6 +2918,27 @@ export const GithubLink = z.object({
 export const ProjectGithub = z.object({ link: GithubLink.nullable() })
 
 /**
+ * A project's repository on GitLab or Gitea — `GET /api/projects/:id/forge`,
+ * Which host and repository, who connected it, and
+ * when it stopped (its person can no longer act there). Never the token.
+ * `github` is whether the project has a GitHub repository instead.
+ */
+export const ForgeLink = z.object({
+  host: z.string(),
+  base_url: z.string(),
+  repo_name: z.string(),
+  web_url: z.string(),
+  private: z.boolean(),
+  linked_by: Uuid,
+  linked_by_name: z.string(),
+  created_at: z.string(),
+  stopped_at: z.string().nullable(),
+})
+export const ProjectForge = z.object({ link: ForgeLink.nullable(), github: z.boolean() })
+/** `PUT /api/projects/:id/forge` — connected. */
+export const ForgeConnected = z.object({ host: z.string(), repo_name: z.string(), web_url: z.string() })
+
+/**
  * Slack, as the server holds it for this workspace — `GET /api/slack`,
  * Whether it is set up here, the connection and
  * whether Slack still accepts it, and whether the reader may connect it.
@@ -2932,6 +3032,15 @@ export const MessagesImported = z.object({ ids: z.record(z.string(), Uuid) })
 export const FileImported = z.object({ id: Uuid, name: z.string(), content_type: z.string(), size: z.number().int() })
 
 /**
+ * The glazes a premade face can be drawn in.
+ * Twelve, by name; none chosen is the face's own. Kept with the face, and
+ * said in its address: `/faces/<id>-<tint>.png`.
+ */
+export const AgentTint = z.enum([
+  'porcelain', 'graphite', 'red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'indigo', 'purple', 'pink',
+])
+export type AgentTint = z.infer<typeof AgentTint>
+/**
  * An agent in the workspace — `GET /api/agents`, the agents spec and
  * `agent-page.md`: how it is reached (`mcp`, `webhook` or `runner`), who connected it,
  * where it works, where the reader could put it, its last visit, and whether
@@ -2942,6 +3051,12 @@ export const AgentRow = z.object({
   actor_id: Uuid,
   name: z.string(),
   ...picture,
+  /** The glaze its premade face wears — one of `AgentTint` — or null for
+      the face's own; also in `avatar_url` (`/faces/<id>-<tint>.png`). A
+      string rather than the enum, so a thirteenth glaze one day does not
+      stop an app built before it from reading the list; optional, so an
+      answer from before it still decodes. */
+  avatar_tint: z.string().nullable().optional(),
   reach: z.string(),
   created_by: Uuid,
   created_by_name: z.string(),
@@ -3036,8 +3151,8 @@ export const AgentFace = z.enum([
   'blob-1', 'blob-2', 'blob-3', 'blob-4',
   'geo-1', 'geo-2', 'geo-3', 'geo-4',
 ])
-/** `PUT /api/agents/:id/avatar`: wear one of them. */
-export const AgentFacePick = z.object({ preset: AgentFace })
+/** `PUT /api/agents/:id/avatar`: wear one of them, in its own glaze or one of the twelve. */
+export const AgentFacePick = z.object({ preset: AgentFace, tint: AgentTint.nullish() })
 export type AgentFace = z.infer<typeof AgentFace>
 
 /**
@@ -3427,6 +3542,15 @@ export const TaskChanged = z.object({
   waking: z.array(AgentWaking).optional(),
   /** Its parts, when it moved to another list and took them along. */
   parts: z.array(TaskInProject).optional(),
+})
+
+/** `PUT` and `DELETE /api/tasks/:id/vote`: the task's 👍 after yours went on
+    or came off, and the task as the project's list draws it. */
+export const TaskVoted = z.object({
+  votes: z.number().int(),
+  voter_ids: z.array(Uuid),
+  voter_names: z.array(z.string()),
+  task: TaskInProject.optional(),
 })
 
 /** `POST /api/tasks/:id/run`: the agents on a task with a time woken now,

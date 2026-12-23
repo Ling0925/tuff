@@ -5,6 +5,7 @@ import { recall, remember } from '../../data/memory.js'
 import { CHANNELS as W } from '../../words/channels.js'
 import { Button, Dialog, Hairline, notALogin, asTyped, Choice, SecretInput } from '../kit.jsx'
 import { ago } from './messageRow.jsx'
+import { isIme } from '../kit/ime.js'
 
 /*
  * A room's incoming webhooks — in the
@@ -285,7 +286,7 @@ function HooksBody({
             value={signing.secret}
             maxLength={200}
             onChange={(e) => setSigning({ id, secret: e.target.value, refused: false })}
-            onKeyDown={(e) => e.key === 'Enter' && void sign()}
+            onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void sign()}
             className="h-8 min-w-px flex-1 rounded-[var(--r-row)] px-2 font-mono text-xs outline-none bg-surface text-ink placeholder:text-[var(--ink-3)] placeholder:font-sans"
           />
           <Button
@@ -444,7 +445,7 @@ function HooksBody({
             value={name}
             maxLength={80}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void add()}
+            onKeyDown={(e) => !isIme(e) && e.key === 'Enter' && void add()}
             className="h-8 min-w-px flex-1 rounded-[var(--r-row)] px-3 text-base outline-none bg-track text-ink placeholder:text-[var(--ink-3)]"
           />
           <Button tone="primary" data-testid="add-hook" disabled={!name.trim() || busy || (task && !chosen)} onClick={() => void add()}>

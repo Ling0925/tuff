@@ -5,7 +5,7 @@ import { recall, remember } from '../data/memory.js'
 import { printAsPdf } from '../data/print.js'
 import { downloadDoc } from '../data/download.js'
 import { shareOrigin } from '../data/host.js'
-import { DocMark, MarkRails, MentionedIn, Popover, Toolbar, readLinks, urlField } from './kit.jsx'
+import { DocMark, MarkRails, MentionedIn, Popover, Toolbar, readLinks, urlField, isIme } from './kit.jsx'
 import { Round, RoundFace } from './TaskDetail.jsx'
 import { Icon, type IconName } from './glyphs.jsx'
 import { Discussion, type Comment } from './Comments.jsx'
@@ -1184,7 +1184,7 @@ export function FileDetail({
                Not while a word is still being composed: Enter there accepts
                the composition. */
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
+                  if (isIme(e)) return
                   if (e.key === 'Enter' || e.key === 'ArrowDown') {
                     e.preventDefault()
                     // Leaving the title saves it, as any blur does.

@@ -6,7 +6,8 @@ import { about, type Due } from './push.js'
 import { send } from './mail.js'
 import { LINES, remind, remindChosen, shortDay } from './notify.js'
 import { env } from './env.js'
-import { HTML_LANG, languageFor, one, say, type Language } from './words.js'
+import { HTML_LANG, languageFor, type Tongue } from './words.js'
+import { sentIn } from './sent/index.js'
 
 /**
  * What runs on a clock rather than on a request — `docs/specs/notifications.md`.
@@ -26,7 +27,7 @@ export async function remindDue(): Promise<number> {
   for (const r of due) {
     /* Written in the language of the person reminded, which `remind` asks
        as them. */
-    const line = (l: Language) => (r.kind === 'soon' ? LINES(l).dueTomorrow : LINES(l).overdue(shortDay(r.due_on, l)))
+    const line = (l: Tongue) => (r.kind === 'soon' ? LINES(l).dueTomorrow : LINES(l).overdue(shortDay(r.due_on, l)))
     await remind(r.workspace_id, r.actor_id, r.task_id, line, r.kind === 'soon' ? 'due' : 'overdue').catch((e) =>
       console.error('worker: a reminder failed', e),
     )
@@ -100,48 +101,10 @@ export function digestLetter(
   items: Item[],
   more: number,
   off: string,
-  language: Language = 'en',
+  language: Tongue = 'en',
   brand: string | null = null,
 ): { subject: string; text: string; html: string } {
-  const w = say(
-    {
-      subject: [
-        (n: number) => (n === 1 ? 'One thing is waiting for you on Tuff' : `${n} things are waiting for you on Tuff`),
-        (n: number) => (one(n, 'fr') ? 'Un élément vous attend sur Tuff' : `${n} éléments vous attendent sur Tuff`),
-        (n: number) => (one(n, 'pt') ? 'Um item está esperando por você no Tuff' : `${n} itens estão esperando por você no Tuff`),
-        (n: number) => `Tuff 上有 ${n} 项待处理事项`,
-      ],
-      /* A workspace's name is never in a subject: it is what anybody who
-         wanted to look like somebody else would choose. */
-      subjectBranded: [
-        (n: number) => (n === 1 ? 'One thing is waiting for you' : `${n} things are waiting for you`),
-        (n: number) => (one(n, 'fr') ? 'Un élément vous attend' : `${n} éléments vous attendent`),
-        (n: number) => (one(n, 'pt') ? 'Um item está esperando por você' : `${n} itens estão esperando por você`),
-        (n: number) => `有 ${n} 项待处理事项`,
-      ],
-      hi: [
-        (name: string) => `Hi ${name}, this is what you haven’t read yet.`,
-        (name: string) => `Bonjour ${name}, voici ce que vous n’avez pas encore lu.`,
-        (name: string) => `Olá, ${name}, isto é o que você ainda não leu.`,
-        (name: string) => `${name}，你好，这是你尚未阅读的内容。`,
-      ],
-      more: [
-        (n: number, where: string) => `And ${n} more in ${where}.`,
-        (n: number, where: string) => `Et ${n} de plus dans ${where}.`,
-        (n: number, where: string) => `E mais ${n} em ${where}.`,
-        (n: number, where: string) => `${where} 中还有 ${n} 项。`,
-      ],
-      stop: ['Stop these emails', 'Ne plus recevoir ces e-mails', 'Parar de receber estes e-mails', '停止接收这些邮件'],
-      colon: [':', ' :', ':', '：'],
-      daily: [
-        'One email a day, for what you haven’t read.',
-        'Un e-mail par jour, pour ce que vous n’avez pas lu.',
-        'Um e-mail por dia com o que você ainda não leu.',
-        '每天一封邮件，汇总你尚未阅读的内容。',
-      ],
-    },
-    language,
-  )
+  const w = sentIn(language).digest
   const subject = (brand ? w.subjectBranded : w.subject)(items.length + more)
   const signed = brand ?? 'Tuff'
   const groups = new Map<string, Item[]>()

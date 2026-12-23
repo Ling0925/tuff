@@ -6,6 +6,7 @@ import { type IconName, Icon } from '../glyphs.jsx'
 import { EDITOR as W } from '../../words/editor.js'
 import { insertToggle } from './toggle.js'
 import { linkField } from '../kit.jsx'
+import { isIme } from '../kit/ime.js'
 
 /**
  * What `/` and the `+` both offer.
@@ -327,6 +328,7 @@ export function TextBar({
             placeholder={W.pasteLink}
             onChange={(e) => setHref(e.target.value)}
             onKeyDown={(e) => {
+              if (isIme(e)) return
               if (e.key === 'Enter') {
                 e.preventDefault()
                 onSaveLink(href)

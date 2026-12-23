@@ -1,4 +1,5 @@
 import { ACTS } from '../../data/words.js'
+import { FORK } from '../../data/forkWords.js'
 import { TASK_DETAIL as DETAIL } from '../../words/taskDetail.js'
 import { api } from '../../data/api.js'
 import { onABoard } from '../../data/boardApi.js'
@@ -108,7 +109,7 @@ export function taskMenu({
             style={{ height: 'var(--row-h)' }}
           >
             <Icon name="chevR" size={16} className="text-ink-2" />
-            {ACTS.moveToProject}
+            {FORK.moveToProject}
           </button>
           <button
             role="menuitem"
