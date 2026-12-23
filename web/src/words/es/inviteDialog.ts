@@ -29,6 +29,7 @@ export const INVITE_DIALOG: Words<typeof en.INVITE_DIALOG> = {
   noProjects: 'Aún no hay proyectos.',
   permissions: 'Permisos',
   permissionsHint: 'Solo alguien que gestione estos proyectos puede dar más permisos que crear tareas y canales.',
+  inTheWorkspace: 'En el espacio de trabajo',
   copy: 'Copiar',
   byHandTitle: 'Este servidor no puede enviar correos electrónicos',
   byHandHint:

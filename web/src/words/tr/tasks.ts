@@ -43,7 +43,7 @@ export const TASKS: Words<typeof en.TASKS> = {
   allLists: 'Tüm listeler',
   grouping: 'Gruplama',
   label: 'Etiket',
-  dueDate: 'Bitiş tarihi',
+  dueDate: 'Son tarih',
   startDate: 'Başlangıç tarihi',
   ordering: 'Sıralama',
   manual: 'Elle',

@@ -41,6 +41,8 @@ export const REPEAT: Words<typeof en.REPEAT> = {
   lastDay: 'Последний день',
   onDate: (date: string) => date,
   fromDone: 'Считать от выполнения',
+  onItsDate: 'Создавать в свой день',
+  onItsDateSaid: 'Следующая появится в свой день, выполнена эта или нет',
   /* As Google Calendar says it in Russian: *Каждую пятницу*, *Каждые 2 недели в понедельник*. */
   said: (rule: Repeat, on: RuleWords): string => {
     const n = rule.interval ?? 1

@@ -84,6 +84,8 @@ export type AuthContext = {
   /** And about the Members screen and inviting — null follows the switch. */
   maySeeMembers: boolean | null
   mayInvitePeople: boolean | null
+  /** And about Reports — null follows the Members screen's switch. */
+  maySeeReports: boolean | null
   mayConnectAgents: boolean
   /** An agent, not a person. */
   agent: boolean
@@ -153,6 +155,7 @@ type Row = {
   may_create_channels: boolean | null
   may_see_members: boolean | null
   may_invite_people: boolean | null
+  may_see_reports: boolean | null
   may_connect_agents: boolean | null
   agent: boolean | null
   operator: boolean
@@ -204,6 +207,7 @@ async function load(
     mayCreateChannels: row.may_create_channels !== false,
     maySeeMembers: row.may_see_members ?? null,
     mayInvitePeople: row.may_invite_people ?? null,
+    maySeeReports: row.may_see_reports ?? null,
     mayConnectAgents: row.may_connect_agents === true,
     agent: row.agent === true,
     operator: row.operator === true,
@@ -272,6 +276,16 @@ export async function contextIn(ctx: AuthContext, workspaceId: string): Promise<
      eighth audit). Its own workspace it already is. */
   if (ctx.host) return null
   return load(ctx.actorId, workspaceId, false, [])
+}
+
+/**
+ * The person who started a job, as they stand now — for the worker, asking
+ * again before it builds a workspace's export whether they may still.
+ * Never a token's context: a person's,
+ * in the job's own workspace, or null where they are no longer in it.
+ */
+export async function personIn(actorId: string, workspaceId: string): Promise<AuthContext | null> {
+  return load(actorId, workspaceId, false, [])
 }
 
 /**
@@ -463,6 +477,7 @@ export function allow(ctx: AuthContext, action: z.infer<typeof Action>, about: P
     mayCreateChannels: ctx.mayCreateChannels,
     maySeeMembers: ctx.maySeeMembers,
     mayInvitePeople: ctx.mayInvitePeople,
+    maySeeReports: ctx.maySeeReports,
     mayConnectAgents: ctx.mayConnectAgents,
     agent: ctx.agent,
     /* Only where the edition has operators at all: the table is in every

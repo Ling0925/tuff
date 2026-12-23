@@ -6,7 +6,7 @@
  * server's own address. Anything else is dropped.
  */
 import { isAbsolute } from 'node:path'
-import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine } from './approvals.js'
+import { allowedKinds, claudeRules, codexLockSet, hookSettings, promptLine, unheldOf } from './approvals.js'
 import { flat, isLocalHost, isUuid, sessionId } from './basics.js'
 import { PROGRAM_ENV, uploadWord } from './upload.js'
 
@@ -35,11 +35,11 @@ export const handle = (v) => (typeof v === 'string' && HANDLE.test(v) ? v : null
  * and the ones this runner can start. Gemini CLI (`gemini`) is a name the
  * server knows that this runner does not start, since it takes no MCP
  * server for one run (README, "CLIs"), and a run sent to it ends as
- * `cli_missing`. Grok Build (`grok`) and Cursor (`cursor`) are driven over
- * ACP (`acp.js`).
+ * `cli_missing`. Grok Build (`grok`), Cursor (`cursor`) and OpenCode
+ * (`opencode`) are driven over ACP (`acp.js`).
  */
-export const KNOWN_CLIS = ['claude', 'codex', 'agy', 'gemini', 'grok', 'cursor']
-export const RUNS_CLIS = ['claude', 'codex', 'agy', 'grok', 'cursor']
+export const KNOWN_CLIS = ['claude', 'codex', 'agy', 'gemini', 'grok', 'cursor', 'opencode']
+export const RUNS_CLIS = ['claude', 'codex', 'agy', 'grok', 'cursor', 'opencode']
 export const THINKING = ['low', 'medium', 'high', 'max']
 /* A model's id as the server keeps it. One that begins with a dash is
    refused here too: it is written `--model=<id>`, so it could not be read
@@ -123,6 +123,16 @@ export function answerOf(words, mask = (s) => s) {
   return clean ? [...clean].slice(0, ANSWER_MOST).join('').trim() || null : null
 }
 
+/* OpenCode's session id: `ses_` and letters and digits, not a UUID. */
+const OPENCODE_SESSION = /^ses_[A-Za-z0-9]{8,64}$/
+
+/**
+ * A session id as this CLI's own: a UUID for every CLI (`sessionId`), and
+ * for OpenCode its `ses_…` too. It goes back with the finish and into ACP's
+ * `session/resume` or `session/load`, never onto a command line.
+ */
+export const cliSession = (cli, v) => sessionId(v) ?? (cli === 'opencode' && typeof v === 'string' && OPENCODE_SESSION.test(v) ? v : null)
+
 export const modelId = (v) => (typeof v === 'string' && MODEL.test(v) && !v.startsWith('-') ? v : null)
 export const thinking = (v) => (typeof v === 'string' && THINKING.includes(v) ? v : null)
 
@@ -131,7 +141,7 @@ export const thinking = (v) => (typeof v === 'string' && THINKING.includes(v) ? 
  * its own: a value that fails is dropped and the CLI's own default holds,
  * never passed on. `null` when the server sent none (an older one), and the
  * settings file decides, as before. Nothing here can name a flag, a path or
- * an environment variable: the CLI is one of six words, the model one
+ * an environment variable: the CLI is one of seven words, the model one
  * argument of a fixed shape, the thinking one of four words mapped below.
  */
 export function agentOf(run) {
@@ -423,7 +433,8 @@ function uploadLine(upload) {
     : []
 }
 
-export function prompt(run, server, { mentions = true, now = Date.now(), upload = null } = {}) {
+/* `hooked`: Claude Code's hook judges the run's commands, so what it refuses can be said as refused (`promptLine`). */
+export function prompt(run, server, { mentions = true, now = Date.now(), upload = null, hooked = false } = {}) {
   const kind = KINDS[run.object_type] ?? 'Item'
   const trial = trialOf(run)
   const scheduled = run.object_type === 'task' && typeof run.scheduled_for === 'string' && run.scheduled_for !== ''
@@ -454,7 +465,7 @@ export function prompt(run, server, { mentions = true, now = Date.now(), upload 
     `For anything in Tuff use only the ${MCP_NAME} server’s tools: it is Tuff signed in as you, the agent. Another Tuff connection on this machine may be signed in as a person, and nothing should be written as them.`,
     /* What the runner refuses unless approved, and what was — `approvals.js`;
        a trial does none of it, and puts no file into Tuff. */
-    ...(trial ? [] : promptLine(run?.allowed)),
+    ...(trial ? [] : promptLine(run?.allowed, unheldOf(run), { hooked })),
     ...(trial ? [] : uploadLine(upload)),
     ...(brief.forAgents
       ? [`Before you start, read the project’s instructions for agents with read_doc, doc_id ${brief.forAgents.id}.`]

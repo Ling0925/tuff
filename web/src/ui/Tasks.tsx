@@ -393,6 +393,8 @@ export function Tasks({
     setAt,
     take,
     card,
+    openId,
+    remove,
   })
   /* Each assignee's open work as a column, from the board's own columns —
      only while the people view is on the screen. */

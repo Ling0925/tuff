@@ -205,7 +205,13 @@ files.get('/projects/:projectId/files', async (c) => {
   /* One folder's rows, or the top level's. */
   const rawFolder = c.req.query('folder')
   const folder = rawFolder === undefined ? null : rawFolder === 'top' ? ('top' as const) : isId(rawFolder) ? rawFolder : undefined
-  if (kind === undefined || whose === undefined || folder === undefined) return c.json({ error: { code: 'invalid' } }, 400)
+  /* What was added to Files itself, or every file.
+     Left out, every file, as before: the apps and MCP
+     ask without it. */
+  const rawOrigin = c.req.query('origin')
+  const addedHere = rawOrigin === undefined || rawOrigin === 'all' ? false : rawOrigin === 'files' ? true : undefined
+  if (kind === undefined || whose === undefined || folder === undefined || addedHere === undefined)
+    return c.json({ error: { code: 'invalid' } }, 400)
   /* A page of one folder, or of the top level, has the folders first. */
   const foldersFirst = folder !== null && limit !== null
   if (cursor && foldersFirst && cursor.dir === null) return c.json({ error: { code: 'invalid' } }, 400)
@@ -248,6 +254,12 @@ files.get('/projects/:projectId/files', async (c) => {
       ${folder === 'top' ? tx`and f.folder_id is null` : folder ? tx`and f.folder_id = ${folder}` : tx``}
       ${kind ? tx`and ${kindIs(tx, kind)}` : tx``}
       ${whose === 'mine' ? tx`and f.author_id = ${ctx.actorId}` : whose === 'others' ? tx`and f.author_id <> ${ctx.actorId}` : tx``}
+      ${
+        /* Added to Files: everything but an upload first put somewhere else —
+           a message, a task, an announcement, a document — and not filed in
+           a folder since. A document, a link or a folder is always here. */
+        addedHere ? tx`and (f.origin_type is null or f.storage_key is null or f.folder_id is not null)` : tx``
+      }
       ${
         words
           ? tx`and (f.name ilike ${like} or f.url ilike ${like}
@@ -323,6 +335,9 @@ files.get('/projects/:projectId/files', async (c) => {
              op.slug as origin_room_project_slug,
              ot.number as origin_task_number, ot.title as origin_task_title, otp.key as origin_task_key,
              opo.title as origin_post_title,
+             /* The document it was put into, named only to whoever may read
+                it -- the join is under the reader's own policies. */
+             odoc.name as origin_doc_title, odoc.number as origin_doc_number,
              f.kind
       from (
         select f.id, f.number, f.name, f.folder_id, f.content_type, f.size_bytes, f.version,
@@ -369,6 +384,7 @@ files.get('/projects/:projectId/files', async (c) => {
       left join task ot on f.origin_type = 'task' and ot.id = f.origin_id and ot.deleted_at is null
       left join project otp on otp.id = ot.project_id
       left join post opo on f.origin_type = 'post' and opo.id = f.origin_id and opo.deleted_at is null
+      left join file odoc on f.origin_type = 'file' and odoc.id = f.origin_id and odoc.deleted_at is null
       ${
         limit === null
           ? tx`order by f.pinned_at desc nulls last, f.created_at desc`
@@ -1220,6 +1236,64 @@ function mayDelete(ctx: AuthContext, row: { author_id: string; upload: boolean }
   if (row.author_id === ctx.actorId) return allowIn(ctx, 'file.delete.own', projectId, { isAuthor: true, upload: row.upload })
   return allowIn(ctx, 'file.delete', projectId)
 }
+
+/*
+ * Where a file is shown — the documents, tasks and announcements of its
+ * project whose body names it (`fileId`), for the window that asks before
+ * it is deleted: Read
+ * under the asker's own policies, so a draft, a document of chosen people,
+ * an announcement still somebody's draft or a task of a project they are
+ * not on is neither named nor counted: that it exists is information.
+ * Bounded by the session's workspace and the file's project in the query.
+ */
+const SHOWN_IN_MOST = 20
+files.get('/files/:id/shown-in', async (c) => {
+  const ctx = c.get('ctx')
+  const raw = c.req.param('id')
+  if (!isId(raw)) return c.json(missing, 404)
+  const id = raw.toLowerCase()
+  const said = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [f] = await tx<{ project_id: string | null; upload: boolean }[]>`
+      select project_id, storage_key is not null as upload from file
+      where id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
+    if (!f) return null
+    /* Only bytes are shown in a body; a document, a link or a folder is
+       named by a chip, which a delete does not take anything from. */
+    if (!f.upload || !f.project_id) return []
+    /* The words first, which an index of the text need not exist for:
+       `like` throws out the rows that cannot name it before the path is
+       walked, and the path keeps a word that only looks like it out. */
+    const like = `%${id}%`
+    return tx<{ type: 'file' | 'task' | 'post'; id: string; number: number | null; key: string | null; title: string }[]>`
+      select * from (
+        (select 'file' as type, d.id, d.number, null::text as key, d.name as title, d.updated_at, 0 as rank
+         from file d
+         where d.workspace_id = ${ctx.workspaceId} and d.project_id = ${f.project_id} and d.deleted_at is null
+           and d.body is not null and d.url is null and d.storage_key is null and d.id <> ${id}
+           and d.body::text like ${like}
+           and ${id} in (select jsonb_path_query(d.body, 'strict $.**.fileId') #>> '{}'))
+        union all
+        (select 'task', t.id, t.number, p.key, t.title, t.updated_at, 1
+         from task t join project p on p.id = t.project_id
+         where t.workspace_id = ${ctx.workspaceId} and t.project_id = ${f.project_id} and t.deleted_at is null
+           and t.body::text like ${like}
+           and ${id} in (select jsonb_path_query(t.body, 'strict $.**.fileId') #>> '{}'))
+        union all
+        (select 'post', o.id, null, null, o.title, o.updated_at, 2
+         from post o
+         where o.workspace_id = ${ctx.workspaceId} and o.project_id = ${f.project_id} and o.deleted_at is null
+           and o.body::text like ${like}
+           and ${id} in (select jsonb_path_query(o.body, 'strict $.**.fileId') #>> '{}'))
+      ) x
+      order by rank, updated_at desc, id
+      limit ${SHOWN_IN_MOST + 1}`
+  })
+  if (!said) return c.json(missing, 404)
+  return c.json({
+    places: said.slice(0, SHOWN_IN_MOST).map(({ type, id: placeId, number, key, title }) => ({ type, id: placeId, number, key, title })),
+    more: said.length > SHOWN_IN_MOST,
+  })
+})
 
 /*
  * A document, an upload or a link deleted — soft, as a task is: `deleted_at`

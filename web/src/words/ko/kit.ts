@@ -49,6 +49,7 @@ export const KIT: Words<typeof en.KIT> = {
   minutes: (n: number) => `${n}분`,
   hours: (h: number, m: number) => (m ? `${h}시간 ${m}분` : `${h}시간`),
   noOne: '없음',
+  loadOf: (open: number, late: number) => `열림 ${count(open)}${late ? ` · 지연 ${count(late)}` : ''}`,
   agent: '에이전트',
   agentAwaySince: (when: string) => `에이전트 · ${when}부터 자리 비움`,
   agentNotYet: '에이전트 · 아직 연결 안 됨',

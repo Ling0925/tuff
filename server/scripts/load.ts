@@ -136,6 +136,12 @@ await owner`
       jsonb_build_object('fileId', f.id, 'name', f.name, 'kind', 'image'))))
   from file f
   where t.project_id = ${big} and f.project_id = ${big} and f.storage_key = ${ws}::text || '/load-' || t.id`
+/* Each the task's, as a picture put in a task's body is (`claimFiles`):
+   only under All files. */
+await owner`
+  update file f set origin_type = 'task', origin_id = t.id
+  from task t
+  where t.project_id = ${big} and f.project_id = ${big} and f.storage_key = ${ws}::text || '/load-' || t.id`
 await owner`
   insert into post (id, workspace_id, project_id, author_id, title, body, published_at)
   select gen_random_uuid(), ${ws}, ${big}, ${me}, 'Post ' || i, '{}'::jsonb, now()
@@ -233,6 +239,19 @@ await owner`
          f.audience <> 'project' or exists (select 1 from file d where d.id = f.held_by and d.audience <> 'project')
   from (select id, author_id, audience, held_by from file where project_id = ${big}) f
   cross join generate_series(1, 10) n`
+/* Five thousand screenshots sent in the project's room, the newest files
+   it has. With the task
+   pictures and the documents' own, eight thousand of its rows are
+   attachments, and the newest seven thousand of them stand in front of
+   the first thing added to Files: the default top level reads past them
+   all for its first page, which is the case that line measures. */
+await owner`
+  insert into file (id, workspace_id, project_id, conversation_id, author_id, name, storage_key, content_type,
+                    size_bytes, uploaded_at, origin_type, origin_id)
+  select gen_random_uuid(), ${ws}, ${big}, ${room}, m.author_id, 'Screenshot ' || m.n || '.png', 'load/' || gen_random_uuid(),
+         'image/png', 1000, now(), 'message', m.id
+  from (select id, author_id, row_number() over (order by created_at desc) as n
+        from message where conversation_id = ${room} order by created_at desc limit 5000) m`
 await owner`
   insert into notification (id, workspace_id, actor_id, reason, object_type, object_id, read_at, created_at, deliver_after)
   select gen_random_uuid(), ${ws}, ${me}, 'subscribed', 'task', t.id,
@@ -563,6 +582,12 @@ const [held] = await owner<{ id: string }[]>`
   where x.workspace_id = ${ws} and d.audience = 'project' and x.author_id <> ${me} limit 1`
 const heldPicture = held?.id ?? '00000000-0000-0000-0000-000000000000'
 
+/* A task's screenshot, asked where it is shown before it is deleted —
+   every document, task and announcement of the big project read for it. */
+const [taskShot] = await owner<{ id: string }[]>`
+  select id from file where project_id = ${big} and origin_type = 'task' and deleted_at is null limit 1`
+const shownShot = taskShot?.id ?? '00000000-0000-0000-0000-000000000000'
+
 /* A thousand pictures down the big project's Images — the cursor the list
    would have handed back there. */
 const [picturesDeep] = await owner<{ pinned: string | null; updated: string; id: string }[]>`
@@ -646,6 +671,9 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['My tasks: a month of mine by days', 200, asked(`/my/tasks?from=${dayIso(-35)}&to=${dayIso(6)}&limit=500`)],
   ['project screen: its first page of tasks', 200, asked(`/projects/${big}/tasks`)],
   ['project screen: its lists', 200, asked(`/projects/${big}/lists`)],
+  /* A project's home: every card in one read, on ten thousand tasks and a
+     room of a million messages. */
+  ['project home: every card in one read', 200, asked(`/projects/${big}/home`)],
   /* The board reads every page with each card's picture, five hundred at a
      time. */
   ['board: five hundred tasks with their pictures', 200, asked(`/projects/${big}/tasks?pictures=1&limit=500`)],
@@ -714,12 +742,31 @@ const budget: [string, number, () => Promise<unknown>][] = [
   ['a project’s Files: my documents', 200, asked(`/projects/${big}/files?limit=100&kind=docs&whose=mine`)],
   ['a project’s Files: others’ links, none there', 200, asked(`/projects/${big}/files?limit=100&kind=links&whose=others`)],
   ['a project’s Files: words found among them', 200, asked(`/projects/${big}/files?limit=100&kind=docs&q=${encodeURIComponent('Document 42')}`)],
-  ['a project’s Files: read again five hundred deep', 200, asked(`/projects/${big}/files?limit=500&kind=images`)],  ['a picture held by a document: its link', 200, asked(`/files/${heldPicture}/url`)],
+  ['a project’s Files: read again five hundred deep', 200, asked(`/projects/${big}/files?limit=500&kind=images`)],
+  /* What the web opens on: the top level, added to Files only, past seven
+     thousand attachments newer than the first row it keeps. */
+  ['a project’s Files: the top level, added to Files', 200, asked(`/projects/${big}/files?folder=top&origin=files&limit=100`)],
+  ['a picture in a task: where it is shown, before deleting', 200, asked(`/files/${shownShot}/shown-in`)],
+  ['a picture held by a document: its link', 200, asked(`/files/${heldPicture}/url`)],
   ['search: a held picture’s name across the workspace', 200, asked(`/search?q=${encodeURIComponent('Held 1')}&type=file`)],
   ['a project’s Activity of documents, files only', 200, asked(`/activity?project=${big}&in=files`)],
   ['My tasks: given to me', 200, asked('/my/tasks?tab=assigned')],
   ['My tasks: what I touched', 200, asked('/my/tasks?tab=activity')],
+  /* Reports: the dashboard in one answer — five
+     numbers, a thousand people's work split by when it is due, eight weeks
+     of done and added, five hundred projects' progress and the next two
+     weeks — and the first pages of the lists its numbers open. */
+  ['reports: the dashboard, the whole page in one answer', 200, asked('/overview?view=dashboard')],
   ['overview: overdue across every project', 200, asked('/overview?view=overdue')],
+  ['reports: everything open across every project', 200, asked('/overview?view=open')],
+  ['reports: due this week across every project', 200, asked('/overview?view=week')],
+  ['reports: what is due next across every project', 200, asked('/overview?view=upcoming')],
+  ['reports: what nobody has across every project', 200, asked('/overview?view=unassigned')],
+  ['reports: nobody’s with no due date', 200, asked('/overview?view=undated&who=nobody')],
+  ['reports: done in the last seven days', 200, asked('/overview?view=done')],
+  ['reports: one day of the next two weeks', 200, asked(`/overview?view=day&on=${new Date().toISOString().slice(0, 10)}`)],
+  ['reports: the assign menu’s load', 200, asked('/overview?view=load')],
+  ['reports: one person’s overdue', 200, asked(`/overview?view=overdue&who=${me}`)],
   ['audit log: the newest page', 200, asked('/audit')],
   ['audit log: who was taken out', 200, asked('/audit?type=people')],
   ['audit log: rights, a page deep', 200, asked(`/audit?type=rights&cursor=${encodeURIComponent(`${deep}_00000000-0000-0000-0000-000000000000`)}`)],

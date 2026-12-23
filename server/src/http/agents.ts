@@ -99,12 +99,16 @@ agents.get('/agents', async (c) => {
           description: string | null
           instructions: string | null
           read_only: boolean
+          git_without_asking: boolean
           memory: { project_id: string; id: string; number: number; name: string }[]
         }[]
       >`
       select g.actor_id, a.name, a.avatar_key, g.reach, g.takes_work_from, g.created_by, b.name as created_by_name, g.created_at,
              /* Whether every token of it only reads. */
              g.read_only,
+             /* Whether it pushes, merges and deletes branches without
+                asking. */
+             g.git_without_asking,
              /* How it runs and what it is for. */
              g.cli, g.model, g.thinking, g.concurrency, g.description,
              /* How it works, as its manager wrote it, read by everybody who
@@ -261,6 +265,12 @@ agents.get('/agents', async (c) => {
         active_at: r.active_at ? r.active_at.toISOString() : null,
         can_disconnect: remove,
         can_manage: manage,
+        /* Its switch to push, merge and delete branches without asking:
+           whoever connected it or the owner, in person; on only for an
+           agent reached by runner. */
+        can_git_without_asking:
+          r.reach === 'runner' && allow(ctx, 'agent.git_without_asking', { connectedIt: r.created_by === ctx.actorId }),
+        can_git_without_asking_off: allow(ctx, 'agent.git_without_asking.off', { connectedIt: r.created_by === ctx.actorId }),
         /* Chosen people said as Only me to a decoder that knows two values,
            with the people beside it. */
         takes_work_from: workFromSaid(takes_work_from),
@@ -778,6 +788,50 @@ agents.put('/agents/:id/access', async (c) => {
     return true
   })
   return done ? c.json({ ok: true }) : c.json({ error: { code: 'not_found' } }, 404)
+})
+
+/**
+ * Its switch to push, merge and delete branches without asking.
+ * On: `agent.git_without_asking`, whoever
+ * connected it or the owner, in person, an agent reached by runner; off:
+ * `agent.git_without_asking.off`, the same people, and open to an unproved
+ * address and on a workspace's own domain, as it only narrows. A session
+ * only, never a token; `agent_git_without_asking` (migration 504) asks the
+ * same again on the row, locked. The row is read, changed and the audit
+ * line written in one transaction, so the line says what the change was.
+ * Read by its runner as its next run is taken.
+ */
+agents.put('/agents/:id/git-without-asking', async (c) => {
+  const ctx = c.get('ctx')
+  if (ctx.viaMcp || ctx.agent || !ctx.sessionId) return c.json(forbidden, 403)
+  const id = c.req.param('id')
+  const body = z
+    .object({ on: z.boolean() })
+    .strict()
+    .safeParse(await c.req.json().catch(() => null))
+  if (!body.success) return c.json({ error: { code: 'invalid', message: 'Say on: true or false.' } }, 400)
+  const on = body.data.on
+  if (!z.uuid().safeParse(id).success) return c.json({ error: { code: 'not_found' } }, 404)
+  const said = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [g] = await tx<{ created_by: string; reach: string }[]>`
+      select created_by, reach from agent
+      where actor_id = ${id} and workspace_id = ${ctx.workspaceId} and deleted_at is null`
+    if (!g) return 'gone' as const
+    if (!allow(ctx, on ? 'agent.git_without_asking' : 'agent.git_without_asking.off', { connectedIt: g.created_by === ctx.actorId }))
+      return 'no' as const
+    if (on && g.reach !== 'runner') return 'no runner' as const
+    const [r] = await tx<{ named: string | null; was: boolean | null }[]>`
+      select named, was from agent_git_without_asking(${id}, ${on})`
+    if (!r?.named) return 'no' as const
+    /* Each change, with who and which way; nothing when it already was. */
+    if (r.was !== on) await record(tx, ctx, 'agent.git_without_asking', { meta: { agent_id: id, name: r.named, on } })
+    return 'done' as const
+  })
+  if (said === 'gone') return c.json({ error: { code: 'not_found' } }, 404)
+  if (said === 'no runner') return c.json({ error: { code: 'invalid', message: 'Only an agent with a runner can do this.' } }, 400)
+  if (said === 'no')
+    return c.json({ error: { code: 'forbidden', message: 'Only whoever connected this agent or the owner can change this.' } }, 403)
+  return c.json({ ok: true, git_without_asking: on })
 })
 
 /**

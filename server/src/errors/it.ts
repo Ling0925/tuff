@@ -16,6 +16,29 @@ const number = (written: string) => {
  */
 export const ERRORS_IT: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Ripristina il progetto dall’archivio prima di condividerne la bacheca.',
+    'Turn on Tasks before sharing the board.': 'Attiva Attività prima di condividere la bacheca.',
+    'Use a password of 8 to 200 characters.': 'Usa una password da 8 a 200 caratteri.',
+    'Share the board to the web first.': 'Prima condividi la bacheca sul web.',
+    'This board isn’t shared.': 'Questa bacheca non è condivisa.',
+    'Enter the password to see this board.': 'Inserisci la password per vedere questa bacheca.',
+    'Too many tries. Try again later.': 'Troppi tentativi. Riprova più tardi.',
+    'Wrong password.': 'Password errata.',
+    /* A whole workspace moved. */
+    'An export is already being made.': 'È già in corso un’esportazione.',
+    'Choose the .zip Tuff made.': 'Scegli il file .zip creato da Tuff.',
+    'Couldn’t read that file. Choose the .zip Tuff made.': 'Impossibile leggere il file. Scegli il file .zip creato da Tuff.',
+    'Only the owner can export the workspace.': 'Solo il proprietario può esportare l’area di lavoro.',
+    'Part of the archive is missing.': 'Manca una parte dell’archivio.',
+    'That archive is too large to import here.': 'Questo archivio è troppo grande per essere importato qui.',
+    'That isn’t a Tuff archive.': 'Non è un archivio di Tuff.',
+    'The file is still being read. Try again in a moment.': 'Il file è ancora in lettura. Riprova tra un momento.',
+    'There’s nothing in that archive to import.': 'In questo archivio non c’è niente da importare.',
+    'These people were already invited.': 'Queste persone sono già state invitate.',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      'Questo archivio proviene da una versione più recente di Tuff. Aggiorna questo server e riprova.',
+    'You can export three times a day. Try again tomorrow.': 'Puoi esportare tre volte al giorno. Riprova domani.',
     /* Mark all as read. */
     'One to five hundred room ids': 'Indica da 1 a 500 identificativi di conversazione.',
     'A schedule’s time is set by a person, in Tuff.': 'L’orario di una pianificazione lo imposta una persona, in Tuff.',
@@ -142,6 +165,8 @@ export const ERRORS_IT: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': 'Inserisci il tuo nome.',
     'Connected tools can’t change your password.': 'Gli strumenti collegati non possono cambiare la tua password.',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Puoi gestire il link del calendario solo da Tuff, dopo aver effettuato l’accesso.',
     'Fill in both passwords.': 'Compila entrambe le password.',
     'Use at least 12 characters.': 'Usa almeno 12 caratteri.',
     'Your account doesn’t have a password yet.': 'Il tuo account non ha ancora una password.',
@@ -250,6 +275,8 @@ export const ERRORS_IT: ErrorWords = {
       'Un’area di lavoro ha un solo proprietario. Invita questa persona come membro, poi cedile l’area di lavoro nelle impostazioni.',
     'Choose at least one project for these permissions.': 'Scegli almeno un progetto per queste autorizzazioni.',
     'You can only give these permissions on projects you manage.': 'Puoi dare queste autorizzazioni solo nei progetti che gestisci.',
+    'Only the owner can set what someone may do in the workspace.':
+      'Solo il proprietario può decidere cosa può fare una persona nell’area di lavoro.',
     'Only the owner can hand the workspace over.': 'Solo il proprietario può cedere l’area di lavoro.',
     'Choose who to hand it to.': 'Scegli a chi cederla.',
     'You’re the owner already.': 'Sei già il proprietario.',
@@ -398,6 +425,9 @@ export const ERRORS_IT: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'Impossibile spostare lì l’attività. Riprova.',
     'Couldn’t put the task there. Try again.': 'Impossibile mettere lì l’attività. Riprova.',
     'The end date can’t be before the start date.': 'La data di fine non può essere prima della data di inizio.',
+    'A copied comment keeps the words it was copied with.': 'Un commento copiato mantiene le parole con cui è stato copiato.',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      'Un’attività con più di 1.000 commenti non può essere copiata con essi.',
     'Choose another list to move the tasks to.': 'Scegli un’altra lista in cui spostare le attività.',
     'Choose where to move this list’s tasks.': 'Scegli dove spostare le attività di questa lista.',
     'Import isn’t available yet.': 'L’importazione non è ancora disponibile.',
@@ -545,6 +575,11 @@ export const ERRORS_IT: ErrorWords = {
     'a sprint from another project': 'Questo sprint appartiene a un altro progetto.',
     'a task from another project': 'Questa attività appartiene a un altro progetto.',
     'a folder from another project': 'Questa cartella appartiene a un altro progetto.',
+    'Say on: true or false.': 'Indica on: true o false.',
+    'Only an agent with a runner can do this.': 'Solo un agente con un runner può farlo.',
+    'Only whoever connected this agent or the owner can change this.':
+      'Solo chi ha collegato questo agente o il proprietario può modificarlo.',
+    'a copied comment keeps the words it was copied with': 'Un commento copiato mantiene le parole con cui è stato copiato.',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'Non è una cartella.',
     'a deleted folder': 'Questa cartella è stata eliminata.',

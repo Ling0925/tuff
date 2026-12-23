@@ -29,6 +29,9 @@ export const DONE = say<Record<string, string>>('said', 'DONE', {
   'project.slack': 'chose the project’s Slack channel',
   'project.feedback.on': 'turned on the project’s feedback page',
   'project.feedback.off': 'turned off the project’s feedback page',
+  'project.public.on': 'shared the project’s board to the web',
+  'project.public.off': 'stopped sharing the project’s board',
+  'project.public.password': 'changed the password of the project’s shared board',
   'project.slack.stop': 'stopped posting the project to Slack',
   'slack.connect': 'connected Slack',
   'slack.disconnect': 'disconnected Slack',
@@ -159,6 +162,9 @@ export const VERBS = say('said', 'VERBS', {
   /* Several people on a task, or one. */
   severalOn: 'allowed several people on a task',
   severalOff: 'limited tasks to one assignee',
+  /* A project's home turned on or off. */
+  homeOn: 'turned on the project home',
+  homeOff: 'turned off the project home',
   /* The day the project's week starts on, or its weekend. */
   changedWeek: 'changed the project’s week',
   /* An earlier version put back. */

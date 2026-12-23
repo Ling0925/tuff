@@ -13,4 +13,12 @@ export const MY_TASKS: Words<typeof en.MY_TASKS> = {
   noneSubscribedBody: 'Segui le attività che crei o commenti, e compaiono qui.',
   noActivity: 'Ancora niente in cronologia',
   noActivityBody: 'Qui compaiono le attività che crei, modifichi, completi o commenti, a partire dalle più recenti.',
+  dueAll: 'Tutte',
+  dueToday: 'Oggi',
+  dueWeek: 'Questa settimana',
+  dueMonth: 'Questo mese',
+  noneToday: 'Nessuna attività in scadenza oggi',
+  noneWeek: 'Nessuna attività in scadenza questa settimana',
+  noneMonth: 'Nessuna attività in scadenza questo mese',
+  noneDueBody: 'Le attività con scadenza più avanti o senza scadenza sono in Tutte.',
 }

@@ -3,6 +3,7 @@ import { ProjectForge } from './Forge.jsx'
 import { WeekSettings } from './projectSettings/week.jsx'
 import { ProjectSlack } from './Slack.jsx'
 import { FeedbackSettings } from './FeedbackSettings.jsx'
+import { BoardSharing } from './BoardSharing.jsx'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { InviteDialog } from './InviteDialog.jsx'
 import { pictureFor } from '../data/picture.js'
@@ -44,7 +45,7 @@ import {
   type Label,
   notALogin,
 } from './kit.jsx'
-import { Switch, Said, TriageSwitch, SeveralSwitch } from './projectSettings/rights.jsx'
+import { Switch, Said, TriageSwitch, SeveralSwitch, HomeSwitch } from './projectSettings/rights.jsx'
 import { useReorder, Grip, DropLine, LabelRow, ListRow } from './projectSettings/lists.jsx'
 import { ImportTasks } from './projectSettings/importTasks.jsx'
 import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
@@ -116,8 +117,12 @@ export function ProjectSettings({
     mark_tint?: number | null | undefined
     sample?: boolean | undefined
     several_assignees?: boolean | undefined
+    /** Whether it opens on its home. */
+    home?: boolean | undefined
     week_starts?: number | undefined
     weekend?: number[] | undefined
+    /** Its board on the web. */
+    public_board?: { token: string | null; password: boolean } | null | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -580,6 +585,9 @@ export function ProjectSettings({
               </span>
             ))}
           </div>
+          {/* How the project opens: on a page of its tools' cards, or on
+              the first of them. */}
+          <HomeSwitch projectId={project.id} on={project.home === true} may={mayTools} onChanged={onChanged} />
         </section>
 
         {/* Tasks from Jira, Asana, Linear or a spreadsheet. */}
@@ -626,6 +634,17 @@ export function ProjectSettings({
               void loadLists().then(() => setTriageBeat((n) => n + 1))
               void onChanged()
             }}
+          />
+        )}
+
+        {/* Its board on the web by its link, read-only. */}
+        {tools.includes('tasks') && (
+          <BoardSharing
+            projectId={project.id}
+            read={project.public_board}
+            may={runsIt}
+            archived={Boolean(project.archived_at)}
+            onChanged={onChanged}
           />
         )}
 

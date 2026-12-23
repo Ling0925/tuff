@@ -28,6 +28,7 @@ export const INVITE_DIALOG: Words<typeof en.INVITE_DIALOG> = {
   noProjects: 'Նախագծեր դեռ չկան։',
   permissions: 'Իրավունքներ',
   permissionsHint: 'Առաջադրանքներ և ալիքներ ստեղծելուց ավելի իրավունքներ կարող է տալ միայն այս նախագծերը կառավարողը։',
+  inTheWorkspace: 'Աշխատանքային տարածքում',
   copy: 'Պատճենել',
   byHandTitle: 'Այս սերվերը չի կարող նամակներ ուղարկել',
   byHandHint:

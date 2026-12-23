@@ -39,12 +39,19 @@ export function toolsNav({
   waiting,
   warmRooms,
   folded,
+  resting,
   moving,
   slot,
   liftTool,
 }: Pick<ProjectProps, 'project' | 'canReadActivity' | 'rooms' | 'can'> & {
   /** Folded into the sidebar. */
   folded: boolean
+  /**
+   * Put away for the project's home, wherever they are — the column shut
+   * and the rows under the project's row closed, the person's choice of
+   * the two kept for when a tool is opened.
+   */
+  resting: boolean
   /** Travelling between the two, so it eases; a key's change does not. */
   moving: boolean
   /** The place under the project's row in the sidebar, while there is one. */
@@ -65,6 +72,11 @@ export function toolsNav({
     | 'liftTool'
   >): React.ReactNode {
   const list = tabs(toolsOf(project), canReadActivity, canSettings)
+  /* The column is away when it is folded into the sidebar or put away for
+     the home; the rows under the project's row are there only when it is
+     folded and not put away. */
+  const away = folded || resting
+  const under = folded && !resting
   const urgent = rooms.some((r) => r.project_id === project.id && roomCount(r).urgent)
   /* The Calendar's first weeks — tasks and events — read while the pointer
      rests on its tab, and again as it is pressed; the press waits for them,
@@ -95,11 +107,12 @@ export function toolsNav({
         <div
           data-tools-column
           data-folded={folded ? '' : undefined}
-          inert={folded || undefined}
+          data-resting={resting ? '' : undefined}
+          inert={away || undefined}
           className="relative flex shrink-0"
           style={{
-            width: folded ? 0 : `calc(${toolsWidth}px + var(--lift))`,
-            overflow: folded || moving ? 'hidden' : undefined,
+            width: away ? 0 : `calc(${toolsWidth}px + var(--lift))`,
+            overflow: away || moving ? 'hidden' : undefined,
             transition: moving ? travel(['width']) : 'none',
           }}
         >
@@ -114,13 +127,13 @@ export function toolsNav({
               /* The second column is a sheet too, not a strip of the ground. */
               background: 'var(--chrome)',
               borderRadius: 'var(--r-lift)',
-              transform: folded ? 'translateX(-100%)' : undefined,
-              opacity: folded ? 0 : 1,
+              transform: away ? 'translateX(-100%)' : undefined,
+              opacity: away ? 0 : 1,
               /* Hidden once it has gone, as the drawer is: slid away it was
                  still there for Tab and for a reader. After the travel on the
                  way out, at once on the way in. */
-              visibility: folded ? 'hidden' : 'visible',
-              transition: moving ? `${travel(['transform', 'opacity'])}, ${hide(folded)}` : 'none',
+              visibility: away ? 'hidden' : 'visible',
+              transition: moving ? `${travel(['transform', 'opacity'])}, ${hide(away)}` : 'none',
             }}
           >
             <Resizer
@@ -133,7 +146,7 @@ export function toolsNav({
              press. Once folded, the rest of the gesture moves nothing — a
              hand carrying on past the fold is not choosing a width. */
               onChange={(n, key) => {
-                if (folded) return
+                if (away) return
                 if (!key && n < 120 && slot) foldByEdge()
                 else setToolsWidth(n)
               }}
@@ -192,14 +205,10 @@ export function toolsNav({
               {/* A row's height, not a band of its own: the column beside this one
             starts with a row, and a head eight pixels taller puts the two
             columns' first lines apart by four. */}
-              <div
-                /* A gap under the name, where two pixels separate one tab from
-             the next. The column's own gap is the spacing between rows in a
-             list, and the heading is not one of them — with it the name sat
-             on the tabs as though it were the first of them. */
-                className="mb-2 flex items-center gap-2 pl-3"
-                style={{ height: 'var(--row-h)' }}
-              >
+              {/* With the project's home on, the name is the way to it. The
+            column is put away while the home is open, so the name is never
+            lit. */}
+              <Head home={project.home === true} onHome={() => onNavigate({ tool: 'home', objectId: null })}>
                 <ProjectMark {...markOf(project)} size={20} />
                 {/*
             The name and nothing behind it. It opened a menu that held one
@@ -210,7 +219,7 @@ export function toolsNav({
                 <h1 className="min-w-0 flex-1 truncate text-xl font-medium text-ink" style={{ letterSpacing: 'var(--track-title)' }}>
                   {project.name}
                 </h1>
-              </div>
+              </Head>
 
               {/* Only for somebody who may read it: a tab that answers 403 is a
             door painted on a wall. */}
@@ -309,15 +318,15 @@ export function toolsNav({
             */}
               <div
                 data-fold-tools
-                data-open={folded ? '' : undefined}
-                inert={!folded || undefined}
+                data-open={under ? '' : undefined}
+                inert={!under || undefined}
                 style={{
                   display: 'grid',
-                  gridTemplateRows: folded ? '1fr' : '0fr',
-                  opacity: folded ? 1 : 0,
-                  pointerEvents: folded ? undefined : 'none',
-                  visibility: folded ? 'visible' : 'hidden',
-                  transition: moving ? `${travel(['grid-template-rows', 'opacity'])}, ${hide(!folded)}` : 'none',
+                  gridTemplateRows: under ? '1fr' : '0fr',
+                  opacity: under ? 1 : 0,
+                  pointerEvents: under ? undefined : 'none',
+                  visibility: under ? 'visible' : 'hidden',
+                  transition: moving ? `${travel(['grid-template-rows', 'opacity'])}, ${hide(!under)}` : 'none',
                 }}
               >
                 {/* Cut top and bottom only. An `overflow` cut the sides too,
@@ -396,5 +405,34 @@ export function toolsNav({
           )}
       </>
     )
+  )
+}
+
+/**
+ * The column's head: the project's mark and name. A gap under it, where two
+ * pixels separate one tab from the next — the column's own gap is the
+ * spacing between rows in a list, and the heading is not one of them; with
+ * it the name sat on the tabs as though it were the first of them.
+ *
+ * A press to the project's home when that is on.
+ */
+function Head({ home, onHome, children }: { home: boolean; onHome: () => void; children: React.ReactNode }) {
+  if (!home)
+    return (
+      <div className="mb-2 flex items-center gap-2 pl-3" style={{ height: 'var(--row-h)' }}>
+        {children}
+      </div>
+    )
+  /* The sidebar's own row, so it lights and presses as the tabs under it do. */
+  return (
+    <div className="mb-2">
+      <Row
+        onClick={onHome}
+        data-testid="column-home"
+        className="group relative flex w-full shrink-0 items-center gap-2 rounded-[var(--r-tile)] pr-2 pl-3 text-left"
+      >
+        {children}
+      </Row>
+    </div>
   )
 }

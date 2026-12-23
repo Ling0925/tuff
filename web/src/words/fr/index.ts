@@ -13,6 +13,7 @@ import * as app from './app.js'
 import * as audit from './audit.js'
 import * as bytes from './bytes.js'
 import * as calendar from './calendar.js'
+import * as calendarFeed from './calendarFeed.js'
 import * as channels from './channels.js'
 import * as chat from './chat.js'
 import * as chatComposer from './chatComposer.js'
@@ -61,11 +62,13 @@ import * as print from './print.js'
 import * as project from './project.js'
 import * as projectSettings from './projectSettings.js'
 import * as projects from './projects.js'
+import * as publicBoard from './publicBoard.js'
 import * as publicDoc from './publicDoc.js'
 import * as push from './push.js'
 import * as pushOffer from './pushOffer.js'
 import * as remind from './remind.js'
 import * as repeat from './repeat.js'
+import * as reports from './reports.js'
 import * as rights from './rights.js'
 import * as runWindow from './runWindow.js'
 import * as runs from './runs.js'
@@ -93,6 +96,7 @@ import * as unconfirmed from './unconfirmed.js'
 import * as versionHistory from './versionHistory.js'
 import * as wakes from './wakes.js'
 import * as webhookKey from './webhookKey.js'
+import * as workspaceMove from './workspaceMove.js'
 import * as workspaceSettings from './workspaceSettings.js'
 
 const words: Dictionary = {
@@ -108,6 +112,7 @@ const words: Dictionary = {
   audit,
   bytes,
   calendar,
+  calendarFeed,
   channels,
   chat,
   chatComposer,
@@ -156,11 +161,13 @@ const words: Dictionary = {
   project,
   projectSettings,
   projects,
+  publicBoard,
   publicDoc,
   push,
   pushOffer,
   remind,
   repeat,
+  reports,
   rights,
   runWindow,
   runs,
@@ -188,6 +195,7 @@ const words: Dictionary = {
   versionHistory,
   wakes,
   webhookKey,
+  workspaceMove,
   workspaceSettings,
 }
 

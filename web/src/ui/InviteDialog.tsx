@@ -1,13 +1,15 @@
 import { InviteStage } from './AddStage.jsx'
-import { useState } from 'react'
-import type { InviteMade } from '@tracker/shared-schema'
+import { Fragment, useState } from 'react'
+import { can, DEFAULT_SETTINGS, type InviteMade, type WorkspaceSettings } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
-import { ON_JOINING, RIGHTS, RIGHT_HINT } from '../data/rights.js'
-import { SAYS } from '../data/words.js'
+import { ON_JOINING, RIGHTS, RIGHT_LINE } from '../data/rights.js'
+import { HEADS, SAYS } from '../data/words.js'
 import { Icon } from './glyphs.jsx'
 import { ProjectMark, markOf } from './icons.jsx'
-import { Dialog, type Framed, notALogin, asTyped, findField } from './kit.jsx'
+import { Allowed } from './Allowed.jsx'
+import { Dialog, type Framed, Hairline, notALogin, asTyped, findField } from './kit.jsx'
 import { INVITE_DIALOG as W } from '../words/inviteDialog.js'
+import { APP } from '../words/app.js'
 import { edition } from '../edition.jsx'
 import { isIme } from './kit/ime.js'
 
@@ -167,6 +169,57 @@ export function HandedLinks({ handed }: { handed: { email: string; link: string 
 /** The link an invitation answer carries, when it carries one. */
 export const linkOf = (token: string) => `${location.origin}/invite/${token}`
 
+/** Rows of switches on the window's own ground, a line between each. */
+function Rows({ children }: { children: React.ReactNode[] }) {
+  return (
+    <div className="flex flex-col overflow-hidden rounded-[var(--r-row)] bg-sunken">
+      {children.map((row, i) => (
+        <Fragment key={i}>
+          {i > 0 && <Hairline inset={16} />}
+          {row}
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
+/*
+ * What the owner says about the person on their page, said on the
+ * invitation — `docs/specs/member-rights.md`, "Said on the invitation".
+ * In the page's order, each with the words the page says it in.
+ */
+const WORDS = [
+  'may_create_projects',
+  'may_create_channels',
+  'may_see_members',
+  'may_see_reports',
+  'may_invite_people',
+  'may_connect_agents',
+  'client',
+] as const
+type Word = (typeof WORDS)[number]
+
+/**
+ * Where the workspace's switches put a new member, word by word — what
+ * the person gets when the invitation says nothing. Asked of `can()` as
+ * the roster asks it about somebody whose words are all unsaid. Reports
+ * follows the word about the Members screen while it has none of its own,
+ * so its default is worked out from that word when there is one.
+ */
+export function joiningWith(settings: Record<string, unknown>, maySeeMembers?: boolean): Record<Word, boolean> {
+  const at = { role: 'member' as const, settings: { ...DEFAULT_SETTINGS, ...settings } as WorkspaceSettings }
+  return {
+    may_create_projects: can('project.create', at),
+    may_create_channels: true,
+    may_see_members: can('members.read', at),
+    may_see_reports: can('reports.read', { ...at, maySeeMembers: maySeeMembers ?? null }),
+    may_invite_people: can('people.invite', at),
+    may_connect_agents: can('agent.connect', { ...at, mayConnectAgents: false }),
+    /* Nobody arrives a client unless the owner says so. */
+    client: false,
+  }
+}
+
 function Part({ title, hint, children }: { title: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
@@ -199,10 +252,17 @@ type InviteProps = {
   onMade: () => void
   /** Whether the addresses' field takes the caret as it opens. */
   autoFocus?: boolean
+  /**
+   * The workspace's switches, given only to whoever may say what one
+   * person may (`people.role`, the owner): then the window carries those
+   * words too, starting where the switches put a new member. Anybody else
+   * gets the window without them.
+   */
+  sayAbout?: Record<string, unknown> | null
 }
 
 /** What the window holds, apart from the window — also the plus's first tab. */
-export function useInvite({ projects, owner, onClose, onMade, onto: from = [], autoFocus = true }: InviteProps): Framed {
+export function useInvite({ projects, owner, onClose, onMade, onto: from = [], autoFocus = true, sayAbout = null }: InviteProps): Framed {
   const [emails, setEmails] = useState<string[]>([])
   const [typing, setTyping] = useState('')
   const [onto, setOnto] = useState<string[]>(from)
@@ -215,6 +275,10 @@ export function useInvite({ projects, owner, onClose, onMade, onto: from = [], a
      on by hand. */
   const [handed, setHanded] = useState<{ email: string; link: string }[]>([])
   const [find, setFind] = useState('')
+  /* What the owner pressed about the person; a word not pressed is the default. */
+  const [said, setSaid] = useState<Partial<Record<Word, boolean>>>({})
+  const byDefault = sayAbout ? joiningWith(sayAbout, said.may_see_members) : null
+  const shown = (w: Word) => said[w] ?? byDefault?.[w] ?? false
 
   const all = [...emails, ...(EMAIL.test(typing.trim()) ? [typing.trim().toLowerCase()] : [])]
   /* Rights past the ordinary two are given only by whoever runs every
@@ -228,6 +292,10 @@ export function useInvite({ projects, owner, onClose, onMade, onto: from = [], a
     project_ids: onto,
     // Rights are held on a project; with none named, none are sent.
     rights: onto.length === 0 ? [] : rights.filter((r) => runsAll || ordinary(r)),
+    /* Only a word that differs from where the switches put them: one left
+       alone, or pressed and pressed back, is null and follows the
+       workspace. */
+    ...(byDefault ? Object.fromEntries(WORDS.filter((w) => shown(w) !== byDefault[w]).map((w) => [w, shown(w)])) : {}),
   })
 
   async function send() {
@@ -418,38 +486,100 @@ export function useInvite({ projects, owner, onClose, onMade, onto: from = [], a
 
         {onto.length > 0 && (
           <Part title={W.permissions} hint={runsAll ? null : W.permissionsHint}>
-            <div data-invite-rights className="flex flex-wrap gap-2">
-              {RIGHTS.map(([right, said]) => {
-                const on = rights.includes(right)
-                const locked = !runsAll && !ordinary(right)
-                return (
-                  <label
-                    key={right}
-                    className="relative flex h-8 cursor-pointer items-center gap-2 rounded-full px-3 text-sm font-medium"
-                    style={{
-                      background: on && !locked ? 'var(--accent-soft)' : 'var(--sunken)',
-                      color: on && !locked ? 'var(--accent)' : 'var(--ink-2)',
-                      opacity: locked ? 0.4 : 1,
-                    }}
-                  >
-                    {/* The chip is the checkbox: laid over it, unseen, so a
-                          press anywhere on it is a press on the box. */}
-                    <input
-                      type="checkbox"
-                      title={RIGHT_HINT[right]}
-                      className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default"
-                      aria-label={said}
+            <div data-invite-rights>
+              <Rows>
+                {RIGHTS.map(([right, label]) => {
+                  const locked = !runsAll && !ordinary(right)
+                  return (
+                    <Allowed
+                      key={right}
+                      testId={`invite-right-${right}`}
+                      label={label}
+                      hint={RIGHT_LINE[right] ?? ''}
+                      on={rights.includes(right) && !locked}
                       disabled={locked}
-                      checked={on && !locked}
-                      onChange={(e) => setRights((was) => (e.target.checked ? [...was, right] : was.filter((r) => r !== right)))}
+                      onChange={(on) => setRights((was) => (on ? [...was, right] : was.filter((r) => r !== right)))}
                     />
-                    {on && !locked && <Icon name="check" size={12} />}
-                    {said}
-                  </label>
-                )
-              })}
+                  )
+                })}
+              </Rows>
             </div>
           </Part>
+        )}
+
+        {/* The person's own words, for the owner alone — the person's page's
+            two groups, drawn with its rows. */}
+        {byDefault && (
+          <div data-invite-person className="flex flex-col gap-5">
+            <Part title={APP.canCreate}>
+              <Rows>
+                {[
+                  <Allowed
+                    key="projects"
+                    testId="invite-may-create-projects"
+                    label={HEADS.projects}
+                    hint={shown('may_create_projects') ? APP.canProjects : APP.cantProjects}
+                    on={shown('may_create_projects')}
+                    onChange={(on) => setSaid((s) => ({ ...s, may_create_projects: on }))}
+                  />,
+                  <Allowed
+                    key="channels"
+                    testId="invite-may-create-channels"
+                    label={APP.channels}
+                    hint={shown('may_create_channels') ? APP.canChannels : APP.cantChannels}
+                    on={shown('may_create_channels')}
+                    onChange={(on) => setSaid((s) => ({ ...s, may_create_channels: on }))}
+                  />,
+                ]}
+              </Rows>
+            </Part>
+            <Part title={W.inTheWorkspace}>
+              <Rows>
+                {[
+                  <Allowed
+                    key="members"
+                    testId="invite-may-see-members"
+                    label={APP.membersPage}
+                    hint={shown('may_see_members') ? APP.canMembers : APP.cantMembers}
+                    on={shown('may_see_members')}
+                    onChange={(on) => setSaid((s) => ({ ...s, may_see_members: on }))}
+                  />,
+                  <Allowed
+                    key="reports"
+                    testId="invite-may-see-reports"
+                    label={APP.reportsPage}
+                    hint={shown('may_see_reports') ? APP.canReports : APP.cantReports}
+                    on={shown('may_see_reports')}
+                    onChange={(on) => setSaid((s) => ({ ...s, may_see_reports: on }))}
+                  />,
+                  <Allowed
+                    key="invites"
+                    testId="invite-may-invite-people"
+                    label={APP.invitePeople}
+                    hint={shown('may_invite_people') ? APP.canInvite : APP.cantInvite}
+                    on={shown('may_invite_people')}
+                    onChange={(on) => setSaid((s) => ({ ...s, may_invite_people: on }))}
+                  />,
+                  <Allowed
+                    key="agents"
+                    testId="invite-may-connect-agents"
+                    label={APP.connectAgents}
+                    hint={shown('may_connect_agents') ? APP.canAgents : APP.cantAgents}
+                    on={shown('may_connect_agents')}
+                    onChange={(on) => setSaid((s) => ({ ...s, may_connect_agents: on }))}
+                  />,
+                  <Allowed
+                    key="client"
+                    testId="invite-client"
+                    label={APP.client}
+                    hint={shown('client') ? APP.isClient : APP.notClient}
+                    on={shown('client')}
+                    onChange={(on) => setSaid((s) => ({ ...s, client: on }))}
+                  />,
+                ]}
+              </Rows>
+            </Part>
+          </div>
         )}
 
         {link && (

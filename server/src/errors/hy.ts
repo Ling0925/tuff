@@ -16,6 +16,29 @@ const number = (written: string) => {
  */
 export const ERRORS_HY: ErrorWords = {
   exact: {
+    /* A board shared to the web. */
+    'Unarchive this project before sharing its board.': 'Տախտակով կիսվելուց առաջ նախագիծը հանեք արխիվից։',
+    'Turn on Tasks before sharing the board.': 'Տախտակով կիսվելուց առաջ միացրեք Առաջադրանքները։',
+    'Use a password of 8 to 200 characters.': 'Օգտագործեք 8-ից 200 նիշից բաղկացած գաղտնաբառ։',
+    'Share the board to the web first.': 'Նախ կիսվեք տախտակով համացանցում։',
+    'This board isn’t shared.': 'Այս տախտակը կիսված չէ։',
+    'Enter the password to see this board.': 'Մուտքագրեք գաղտնաբառը՝ այս տախտակը տեսնելու համար։',
+    'Too many tries. Try again later.': 'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',
+    'Wrong password.': 'Սխալ գաղտնաբառ։',
+    /* A whole workspace moved. */
+    'An export is already being made.': 'Արտահանումն արդեն ընթացքում է։',
+    'Choose the .zip Tuff made.': 'Ընտրեք Tuff-ի ստեղծած .zip ֆայլը։',
+    'Couldn’t read that file. Choose the .zip Tuff made.': 'Չհաջողվեց կարդալ ֆայլը։ Ընտրեք Tuff-ի ստեղծած .zip ֆայլը։',
+    'Only the owner can export the workspace.': 'Աշխատանքային տարածքը կարող է արտահանել միայն սեփականատերը։',
+    'Part of the archive is missing.': 'Արխիվի մի մասը բացակայում է։',
+    'That archive is too large to import here.': 'Այս արխիվը չափազանց մեծ է այստեղ ներմուծելու համար։',
+    'That isn’t a Tuff archive.': 'Սա Tuff-ի արխիվ չէ։',
+    'The file is still being read. Try again in a moment.': 'Ֆայլը դեռ կարդացվում է։ Փորձեք մի փոքր ուշ։',
+    'There’s nothing in that archive to import.': 'Այս արխիվում ներմուծելու բան չկա։',
+    'These people were already invited.': 'Այս մարդիկ արդեն հրավիրված են։',
+    'This archive is from a newer version of Tuff. Update this server and try again.':
+      'Այս արխիվը Tuff-ի ավելի նոր տարբերակից է։ Թարմացրեք այս սերվերը և նորից փորձեք։',
+    'You can export three times a day. Try again tomorrow.': 'Կարող եք արտահանել օրական երեք անգամ։ Փորձեք վաղը։',
     /* Mark all as read. */
     'One to five hundred room ids': 'Նշեք 1-ից 500 չատի ID։',
     'A schedule’s time is set by a person, in Tuff.': 'Ժամանակացույցի ժամը սահմանում է մարդը՝ Tuff-ում։',
@@ -144,6 +167,8 @@ export const ERRORS_HY: ErrorWords = {
     /* Account: the name, the password, the address, the second factor, the data. */
     'Enter your name.': 'Մուտքագրեք Ձեր անունը։',
     'Connected tools can’t change your password.': 'Միացված գործիքները չեն կարող փոխել Ձեր գաղտնաբառը։',
+    'You can only manage your calendar link from Tuff itself, signed in.':
+      'Օրացույցի հղումը կարող եք կառավարել միայն Tuff-ից՝ մուտք գործած։',
     'Fill in both passwords.': 'Լրացրեք երկու գաղտնաբառերը։',
     'Use at least 12 characters.': 'Օգտագործեք առնվազն 12 նիշ։',
     'Your account doesn’t have a password yet.': 'Ձեր հաշիվը դեռ գաղտնաբառ չունի։',
@@ -252,6 +277,8 @@ export const ERRORS_HY: ErrorWords = {
       'Աշխատանքային տարածքն ունի մեկ սեփականատեր։ Հրավիրեք նրան որպես անդամ, ապա փոխանցեք աշխատանքային տարածքը դրա կարգավորումներում։',
     'Choose at least one project for these permissions.': 'Ընտրեք առնվազն մեկ նախագիծ այս իրավունքների համար։',
     'You can only give these permissions on projects you manage.': 'Այս իրավունքները կարող եք տալ միայն Ձեր կառավարած նախագծերում։',
+    'Only the owner can set what someone may do in the workspace.':
+      'Միայն սեփականատերը կարող է որոշել, թե ինչ կարող է անել մարդն աշխատանքային տարածքում։',
     'Only the owner can hand the workspace over.': 'Միայն սեփականատերը կարող է փոխանցել աշխատանքային տարածքը։',
     'Choose who to hand it to.': 'Ընտրեք, թե ում փոխանցել։',
     'You’re the owner already.': 'Դուք արդեն սեփականատերն եք։',
@@ -397,6 +424,9 @@ export const ERRORS_HY: ErrorWords = {
     'Couldn’t move the task there. Try again.': 'Չհաջողվեց տեղափոխել առաջադրանքն այնտեղ։ Նորից փորձեք։',
     'Couldn’t put the task there. Try again.': 'Չհաջողվեց տեղադրել առաջադրանքն այնտեղ։ Նորից փորձեք։',
     'The end date can’t be before the start date.': 'Ավարտի ամսաթիվը չի կարող լինել սկզբի ամսաթվից առաջ։',
+    'A copied comment keeps the words it was copied with.': 'Պատճենված մեկնաբանությունը պահպանում է այն բառերը, որոնցով պատճենվել է։',
+    'A task with more than 1,000 comments can’t be copied with them.':
+      '1000-ից ավելի մեկնաբանություն ունեցող առաջադրանքը չի կարող պատճենվել դրանց հետ։',
     'Choose another list to move the tasks to.': 'Ընտրեք այլ ցուցակ՝ առաջադրանքներն այնտեղ տեղափոխելու համար։',
     'Choose where to move this list’s tasks.': 'Ընտրեք, թե ուր տեղափոխել այս ցուցակի առաջադրանքները։',
     'Import isn’t available yet.': 'Ներմուծումը դեռ հասանելի չէ։',
@@ -545,6 +575,10 @@ export const ERRORS_HY: ErrorWords = {
     'a sprint from another project': 'այլ նախագծի սպրինտ',
     'a task from another project': 'այլ նախագծի առաջադրանք',
     'a folder from another project': 'այլ նախագծի թղթապանակ',
+    'Say on: true or false.': 'Նշեք on՝ true կամ false։',
+    'Only an agent with a runner can do this.': 'Դա կարող է անել միայն runner ունեցող գործակալը։',
+    'Only whoever connected this agent or the owner can change this.': 'Սա կարող է փոխել միայն այս գործակալին միացնողը կամ սեփականատերը։',
+    'a copied comment keeps the words it was copied with': 'Պատճենված մեկնաբանությունը պահպանում է այն բառերը, որոնցով պատճենվել է։',
     /* A tree that would not be one — migration 353. */
     'not a folder': 'թղթապանակ չէ',
     'a deleted folder': 'ջնջված թղթապանակ',

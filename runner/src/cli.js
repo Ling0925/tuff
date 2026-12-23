@@ -41,19 +41,19 @@ export const AGY_MIN = '1.5.21'
  */
 export const GROK_MIN = '1.0.92'
 
-/** Codex and Cursor state no oldest that works, so there is none to hold them to. */
-export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN, grok: GROK_MIN, cursor: null }
+/** Codex, Cursor and OpenCode state no oldest that works, so there is none to hold them to. */
+export const MINIMUM = { claude: CLAUDE_MIN, codex: null, agy: AGY_MIN, grok: GROK_MIN, cursor: null, opencode: null }
 
-export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor']
+export const NAMES = ['claude', 'codex', 'agy', 'grok', 'cursor', 'opencode']
 
 /**
  * The CLIs a person is offered on the agent's page (`RUNNER_CLIS_OFFERED`
  * in the shared schema): while one of these is not here, or too old, the
  * runner looks again every minute, so one installed meanwhile is offered
- * without a restart. Cursor is opted into in the settings file, and is
- * not waited for.
+ * without a restart. Cursor is opted into in the settings file, and is not
+ * waited for.
  */
-export const LOOKED_FOR = ['claude', 'codex', 'grok', 'agy']
+export const LOOKED_FOR = ['claude', 'codex', 'grok', 'agy', 'opencode']
 
 /**
  * The file names each CLI goes by, when not its own name. Cursor's CLI is
@@ -86,6 +86,8 @@ const WELL_KNOWN = (home, env = {}) => [
   join(home, '.gemini', 'bin'),
   /* Grok Build's installer. */
   join(home, '.grok', 'bin'),
+  /* OpenCode's installer (`curl -fsSL https://opencode.ai/install | bash`). */
+  join(home, '.opencode', 'bin'),
   join(home, '.claude', 'local'),
   join(home, '.npm-global', 'bin'),
   join(home, '.bun', 'bin'),

@@ -68,11 +68,14 @@ export function Dialog({
   head,
   sheet = false,
   stage,
+  onWork = false,
 }: {
   title: string
   onClose: () => void
   children: React.ReactNode
-  footer: React.ReactNode
+  /** Its actions at the foot; none, and the window has no foot — one that
+      only shows something, shut by its ×, Escape or the scrim. */
+  footer?: React.ReactNode
   testId?: string
   /**
    * Large is a window somebody writes in — a task, made in the shape it is
@@ -96,6 +99,12 @@ export function Dialog({
    * edge; on a phone the band is a strip.
    */
   stage?: React.ReactNode
+  /**
+   * A window that shows a task rather than asks for one: on the ground an
+   * open task is on inside the app — the work's sheet, `--chrome` — so a
+   * card opened on a shared board reads as the same task does inside.
+   */
+  onWork?: boolean
 }) {
   /* Shut the way it opened — `[data-leaving]` in the theme — and then gone.
      Without motion to wait for, at once. */
@@ -334,7 +343,10 @@ export function Dialog({
                  in it scrolls, and the footer's buttons stay in reach. A
                  window inviting people onto forty projects stood with its
                  Send under the fold. */
-              { maxHeight: 'min(calc(100dvh - 14vh - 16px), calc(var(--app-h) - 14vh - 16px))' }),
+              {
+                maxHeight: 'min(calc(100dvh - 14vh - 16px), calc(var(--app-h) - 14vh - 16px))',
+                ...(onWork ? { background: 'var(--chrome)' } : {}),
+              }),
         }}
       >
         <div role="dialog" aria-modal="true" aria-label={title} data-testid={testId} className="flex min-h-0 flex-1 flex-col">
@@ -356,9 +368,11 @@ export function Dialog({
             </button>
           </div>
           {large ? children : <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>}
-          <div className="flex shrink-0 items-center gap-2 px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
-            {footer}
-          </div>
+          {footer !== undefined && (
+            <div className="flex shrink-0 items-center gap-2 px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+              {footer}
+            </div>
+          )}
         </div>
       </div>
     </div>,

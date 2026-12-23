@@ -1203,13 +1203,17 @@ const WeekCells = memo(function WeekCells({
 })
 
 /** Today's number on the red mark — a 24px circle, the number centred and
-    tabular. */
+    tabular. Centred by its figures, not its line: a line box keeps room
+    for descenders under the digits, which put "15" a pixel and a half
+    above the middle of the circle, and the circle read as lopsided. The
+    line is trimmed to the cap height and the baseline, and the figures are
+    then all there is to centre. */
 function TodayMark({ n }: { n: number }) {
   return (
     <span
       data-today-mark
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
-      style={{ background: 'var(--today)', color: 'var(--on-today)' }}
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-sm leading-none font-semibold tabular-nums"
+      style={{ background: 'var(--today)', color: 'var(--on-today)', textBox: 'trim-both cap alphabetic' }}
     >
       {n}
     </span>
