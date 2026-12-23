@@ -61,6 +61,7 @@ workspaces.get('/workspaces', async (c) => {
     : await bellsWaiting(
         ctx.actorId,
         rows.map((w) => w.id),
+        ctx.sessionId ?? null,
       ).catch(() => new Set<string>())
   return c.json({
     workspaces: rows.map((w) => (waits ? { ...marked(w), unread: waits.has(w.id) } : marked(w))),
@@ -111,7 +112,8 @@ export async function makeWorkspace(c: Context<{ Variables: Vars }>) {
     const made = await newWorkspace(
       ctx.actorId,
       body.data.name,
-      { ...metaOf(c), since: ctx.checkedAt ?? null },
+      /* Made from this session: what it proved goes with it (`docs/specs/new-sign-in.md`). */
+      { ...metaOf(c), since: ctx.checkedAt ?? null, parent: ctx.sessionId ?? null, fromSession: true },
       {
         slug: body.data.slug || null,
         icon: body.data.mark_icon ?? null,
@@ -269,7 +271,7 @@ workspaces.post('/workspaces/:id/enter', async (c) => {
     id,
     /* A session made on a workspace's own domain stays one, wherever it is
        renewed this way. */
-    { ...metaOf(c), host: ctx.host ?? metaOf(c).host, since: ctx.checkedAt ?? null },
+    { ...metaOf(c), host: ctx.host ?? metaOf(c).host, since: ctx.checkedAt ?? null, parent: ctx.sessionId ?? null, fromSession: true },
     id !== ctx.workspaceId ? 'switch' : null,
   )
   return c.json(session)

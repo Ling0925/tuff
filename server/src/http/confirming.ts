@@ -76,7 +76,8 @@ export const confirming = new Hono<{ Variables: { ctx: AuthContext } }>()
 confirming.get('/me/unconfirmed', (c) => unconfirmedList(c, c.get('ctx')))
 confirming.post('/me/unconfirmed/:id', (c) => unconfirmedAnswer(c, c.get('ctx')))
 
-/** A Join from a session in no workspace answers a session for the workspace joined, as an invitation taken there does. */
-export function sessionFor(c: Context, actorId: string) {
-  return (workspaceId: string) => startSession(actorId, workspaceId, metaOf(c), 'confirm')
+/** A Join from a session in no workspace answers a session for the workspace joined, as an invitation taken there does.
+    Made from that session, not a sign-in: nobody is told of a new device (`docs/specs/new-sign-in.md`). */
+export function sessionFor(c: Context, actorId: string, parent: string | null) {
+  return (workspaceId: string) => startSession(actorId, workspaceId, { ...metaOf(c), fromSession: true, parent }, 'confirm')
 }

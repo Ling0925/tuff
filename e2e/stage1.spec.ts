@@ -11,11 +11,17 @@ import {
   openSettings,
   PASSWORD,
   withoutMail,
+  asTheBrowserOf,
 } from './helpers.js'
 
 test('signing in lands on a workspace with its projects', async ({ page }) => {
   await login(page)
   const sidebar = page.locator('aside')
+  await expect(sidebar.locator('[data-project]').first()).toBeVisible()
+  /* The seed's account is shared by every test, and projects other tests
+     made before this one can push the seed's own under "N more projects". */
+  const more = sidebar.getByRole('button', { name: /^\d+ more projects?$/ })
+  if (await more.isVisible()) await more.click()
   await expect(sidebar.locator('[data-project]').filter({ hasText: 'Acme rebrand' })).toBeVisible()
   await expect(sidebar.locator('[data-project]').filter({ hasText: 'Website' })).toBeVisible()
 })
@@ -225,6 +231,8 @@ test('an agent asking to be connected is allowed, refused, and waited for throug
 
   // Nobody signed in: sign in, and the same question again.
   const them = await (await browser.newContext()).newPage()
+  /* The account's own browser, as every test signs in from (`browserOf`). */
+  await asTheBrowserOf(them, account())
   await them.goto(asking('three'))
   await them.getByTestId('connect-sign-in').click()
   await them.getByPlaceholder('email').fill(account())

@@ -738,6 +738,8 @@ function Said({
                   id={comment.id}
                   choices={comment.choices}
                   answer={comment.answer}
+                  answerText={comment.answer_text}
+                  canAnswerText={comment.can_answer_text}
                   answeredBy={comment.answered_by_name}
                   /* An approval is its agent's connector's or the project's
                      runners' to answer. */

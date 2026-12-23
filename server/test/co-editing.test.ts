@@ -945,7 +945,8 @@ test('a block added before one the people changed lands before it; JSON is compa
   const e = new Y.Doc()
   Y.applyUpdate(e, stateFrom(plain))
   assert.equal(mergeInto(e, plain, centred).changed, true)
-  assert.deepEqual(bodyOf(e).content[0]?.attrs, { textAlign: 'center' })
+  // (And the paragraph rewritten keeps an anchor.)
+  assert.equal(bodyOf(e).content[0]?.attrs?.textAlign, 'center')
   // Sent as Markdown, it is not.
   const g = new Y.Doc()
   Y.applyUpdate(g, stateFrom(centred))

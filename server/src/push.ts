@@ -251,6 +251,7 @@ export type Due = {
     | 'asked'
     | 'unsent'
     | 'deploy_failed'
+    | 'signed_in'
   object_type: 'post' | 'task' | 'file' | 'message' | 'conversation' | 'actor' | 'project' | 'event'
   object_id: string
   /** What happened, in the product's words — `docs/specs/notifications.md`. */
@@ -275,6 +276,7 @@ const WHY_SAID = {
   asked: ['Asked you a question', 'Vous pose une question', 'Fez uma pergunta para você'],
   unsent: ['Message not sent', 'Message non envoyé', 'Mensagem não enviada'],
   deploy_failed: ['Deploy failed', 'Échec du déploiement', 'Falha no deploy'],
+  signed_in: ['New sign-in', 'Nouvelle connexion', 'Novo login'],
   /* What stands in for a title there is none of. */
   aMessage: ['A message', 'Un message', 'Uma mensagem'],
   something: ['Something', 'Sans titre', 'Sem título'],
@@ -328,6 +330,24 @@ export async function about(d: Due, language?: Language): Promise<Told | null> {
   /* A message you scheduled that could not go.
      About you, so it opens the Chat page, where it waits with its words;
      it says no room and nothing written. */
+  /* A sign-in on a new device — `docs/specs/new-sign-in.md`: the device and
+     where, never the address; it opens Account, where the device list is.
+     Read as the person told, so a workspace they have left tells nothing. */
+  if (d.reason === 'signed_in') {
+    const [row] = await withActor(
+      d.actor_id,
+      d.workspace_id,
+      (tx) => tx<{ slug: string }[]>`select slug::text from workspace where id = ${d.workspace_id}`,
+    ).catch(() => [])
+    if (!row) return null
+    return {
+      title: WHY.signed_in,
+      body: d.what ?? WHY.signed_in,
+      reason: d.reason,
+      url: `/${row.slug}/account`,
+      tag: `signed_in:${d.workspace_id}`,
+    }
+  }
   if (d.object_type === 'actor' && d.reason === 'unsent') {
     const [row] = await withActor(
       d.actor_id,
@@ -530,10 +550,13 @@ async function drain(limit: number, fetchImpl: typeof timed, toPhone: Post, toAn
     const told = await about(d)
     if (told) {
       told.unread = await unreadFor(d.workspace_id, d.actor_id)
+      /* A sign-in's note goes to the devices taken when it was written —
+         not the one that signed in, and still those whose sessions were
+         ended since (`sign_in_push_keep`, `docs/specs/new-sign-in.md`). */
       const targets = await asWorker(
         (tx) =>
           tx<{ id: string; kind: DeviceKind; endpoint: string; p256dh: string | null; auth: string | null }[]>`
-          select * from push_targets(${d.workspace_id}, ${d.actor_id})`,
+          select * from ${d.reason === 'signed_in' ? tx`push_sign_in_targets(${d.id})` : tx`push_targets(${d.workspace_id}, ${d.actor_id})`}`,
       )
       let desktop: Promise<void> | null = null
       for (const to of targets) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { authHeaders, setSession, type Session } from '../../data/api.js'
+import { signInHeaders, setSession, type Session } from '../../data/api.js'
 import type { OnHost } from '../../data/host.js'
 import { HOST_SIGN_IN as W } from '../../words/hostSignIn.js'
 import { AuthShell, ProviderButtons, field, fieldLook, primaryLook } from '../Access.jsx'
@@ -40,7 +40,7 @@ export function HostSignIn({ host, onDone }: { host: OnHost; onDone: () => void 
   }
 
   async function post(path: string, body: unknown): Promise<{ ok: boolean; status: number; said: Said & Partial<Session> }> {
-    const r = await fetch(path, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) }).catch(() => null)
+    const r = await fetch(path, { method: 'POST', headers: signInHeaders(), body: JSON.stringify(body) }).catch(() => null)
     return { ok: Boolean(r?.ok), status: r?.status ?? 0, said: ((await r?.json().catch(() => ({}))) ?? {}) as Said & Partial<Session> }
   }
 

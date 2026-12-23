@@ -12,7 +12,7 @@ import { auditPath, AUDIT_PEOPLE } from '../AuditLog.jsx'
 import { workspaceSettingsReads, accountReads, instanceReads, membersReads, ahead, known } from '../../data/ahead.js'
 import { type Me, type Project, useWhole, type Unread, type Invitation, keptCount } from './model.js'
 import { Person } from './person.jsx'
-import { type Note } from './notes.jsx'
+import { type Note, readable } from './notes.jsx'
 import { readShutGroups, SHUT_GROUPS } from './members.jsx'
 
 /**
@@ -229,7 +229,7 @@ export function useAppState() {
         open = false
       }
     }
-    setNotes((had) => had && had.map((n) => (n.read_at || n.kept_unread ? n : { ...n, read_at: new Date().toISOString() })))
+    setNotes((had) => had && had.map((n) => (n.read_at || n.kept_unread || !readable(n) ? n : { ...n, read_at: new Date().toISOString() })))
   }, [notesOpen])
   const [unread, setUnread] = useState<Unread>({ mentioned: '0', assigned: '0', subscribed: '0' })
 

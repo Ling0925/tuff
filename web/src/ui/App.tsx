@@ -33,7 +33,9 @@ import { PersonDoorsContext, PersonWindow } from './PersonCard.jsx'
 import { AgentIdsContext } from './Origin.jsx'
 import { TopBar } from './TopBar.jsx'
 import { inboxCount, bumped, type Unread } from './app/model.js'
-import { NotesPanel } from './app/notes.jsx'
+import { NotesPanel, readable } from './app/notes.jsx'
+import { SignInNotice } from './app/signInNotice.jsx'
+import { lookAtNewSignIns } from './account/sessions.jsx'
 import { SignIn } from './app/signIn.jsx'
 import { RoomBar } from './app/shell.jsx'
 import { settingsScreen } from './app/settingsScreen.jsx'
@@ -525,12 +527,22 @@ export function App() {
                 onReadAll={async () => {
                   /* Asked for, so it goes now rather than when the panel shuts. */
                   setNewHere(new Set())
-                  /* Read on the screen first; the shell is read again behind it. */
-                  setNotes((had) => (had ?? []).map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString(), kept_unread: false })))
-                  setUnread({ mentioned: '0', assigned: '0', subscribed: '0' })
+                  /* Read on the screen first; the shell is read again behind it.
+                     A sign-in's note this window may not clear stays as it
+                     is, and in the bell — `docs/specs/new-sign-in.md`. */
+                  const kept = (notes ?? []).filter((n) => !n.read_at && !readable(n)).length
+                  setNotes((had) =>
+                    (had ?? []).map((n) =>
+                      readable(n) ? { ...n, read_at: n.read_at ?? new Date().toISOString(), kept_unread: false } : n,
+                    ),
+                  )
+                  setUnread({ mentioned: '0', assigned: '0', subscribed: '0', ...(kept > 0 ? { signed_in: String(kept) } : {}) })
                   /* `all`: what was put back to unread by hand too — the
                      panel's own opening passes over those. */
-                  await api('/inbox/read', { method: 'POST', body: JSON.stringify({ all: true }) }).catch(() => null)
+                  const r = await api<{ unread?: Unread }>('/inbox/read', { method: 'POST', body: JSON.stringify({ all: true }) }).catch(
+                    () => null,
+                  )
+                  if (r?.unread) setUnread(r.unread)
                   void load()
                 }}
                 onToggleRead={(n) => {
@@ -539,8 +551,10 @@ export function App() {
                    * "Unread again". The row and the bell move at once; the
                    * server's count replaces the bell's, and a refusal puts
                    * both back. Taken out of what was new here, so the tint
-                   * says what the press did.
+                   * says what the press did. A sign-in's note this window may
+                   * not clear is not touched (`readable`).
                    */
+                  if (!readable(n)) return
                   const unreadNow = !n.read_at
                   const before = unread
                   setNewHere((had) => {
@@ -587,11 +601,13 @@ export function App() {
                   setNotes(
                     (had) =>
                       had &&
-                      had.map((x) => (x.id === n.id ? { ...x, read_at: x.read_at ?? new Date().toISOString(), kept_unread: false } : x)),
+                      had.map((x) =>
+                        x.id === n.id && readable(x) ? { ...x, read_at: x.read_at ?? new Date().toISOString(), kept_unread: false } : x,
+                      ),
                   )
                   /* One still unread here was put back by hand: opening the
                      panel passed over it, and opening it reads it. */
-                  if (!n.read_at && n.kept_unread) {
+                  if (!n.read_at && n.kept_unread && readable(n)) {
                     setUnread((u) => bumped(u, n.reason, -1))
                     void api('/inbox/read', { method: 'POST', body: JSON.stringify({ id: n.id }) }).catch(() => null)
                   }
@@ -611,6 +627,12 @@ export function App() {
                   /* A scheduled message that did not go waits on the Chat
                      page. */
                   if (n.reason === 'unsent') return replace({ view: 'chat' })
+                  /* A sign-in on a new device opens Account, that sign-in
+                     first in the device list — `docs/specs/new-sign-in.md`. */
+                  if (n.reason === 'signed_in') {
+                    lookAtNewSignIns()
+                    return replace({ view: 'account' })
+                  }
                   if (n.object_type === 'actor') {
                     if (canMembers) return replace({ view: 'members', actorId: n.object_id })
                     replace(under.current)
@@ -1056,6 +1078,26 @@ export function App() {
             {/* The way back from a delete whose screen has closed — an
                 announcement's, a room's, a comment's. */}
             <UndoToast />
+            {/* A sign-in on another device, said once here — `docs/specs/new-sign-in.md`. */}
+            <SignInNotice
+              notes={notes}
+              onAnswer={(ids, notMe) => {
+                const now = new Date().toISOString()
+                setNotes((had) => had && had.map((x) => (ids.includes(x.id) ? { ...x, read_at: x.read_at ?? now, kept_unread: false } : x)))
+                setUnread((u) => ids.reduce<Unread>((at) => bumped(at, 'signed_in', -1), u))
+                for (const id of ids) {
+                  void api<{ unread?: Unread }>('/inbox/read', { method: 'POST', body: JSON.stringify({ id }) })
+                    .then((r) => {
+                      if (r?.unread) setUnread(r.unread)
+                    })
+                    .catch(() => null)
+                }
+                if (notMe) {
+                  lookAtNewSignIns()
+                  navigate({ view: 'account' })
+                }
+              }}
+            />
             {tabs && (
               <PhoneTabs
                 view={view}

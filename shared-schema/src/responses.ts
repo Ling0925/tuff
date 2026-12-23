@@ -32,7 +32,7 @@ import { z } from 'zod'
 import { RichText, Uuid } from './primitives.js'
 import { Action, WorkspaceSettings } from './permissions.js'
 import { Presence, Role } from './enums.js'
-import { Project, Task, Message, Comment, Post } from './entities.js'
+import { Project, Task, Message, Comment, Post, Priority } from './entities.js'
 import { Repeat } from './repeat.js'
 import { RepeatAt } from './schedule.js'
 
@@ -215,6 +215,12 @@ export const PersonInWorkspace = z.object({
    * screen says so beside a schedule.
    */
   wakeable: z.boolean().optional(),
+  /**
+   * Whether a trial can be started for this agent now: reached by runner,
+   * and its runner's last hello said the CLI it runs keeps a no-change mode.
+   * True or absent; for agents only.
+   */
+  can_try: z.boolean().optional(),
   /** What an agent is for, as its manager wrote it, up to 255 characters.
       For agents only. */
   description: z.string().nullable().optional(),
@@ -389,6 +395,14 @@ export const CommentOnObject = Comment.partial({
   asked: z.array(Uuid).nullable().optional(),
   /** The index of the choice pressed; null until somebody answers. */
   answer: z.number().int().nullable().optional(),
+  /** What the person wrote when none of the choices fitted ("Other…");
+      an answered question has this or `answer`, never both. Absent from a
+      server before migration 472. */
+  answer_text: z.string().nullable().optional(),
+  /** Whether the reader may answer it in words: only somebody the agent
+      that asks takes work from. Null on
+      any other comment and on an approval; absent before migration 473. */
+  can_answer_text: z.boolean().nullable().optional(),
   answered_by: Uuid.nullable().optional(),
   answered_by_name: z.string().nullable().optional(),
   answered_at: z.string().nullable().optional(),
@@ -441,6 +455,8 @@ export const QuestionInInbox = z.object({
   project_slug: z.string(),
   /** An approval's own, when it is one. */
   approval: QuestionApproval.nullable().optional(),
+  /** Whether the reader may answer it in words, as on a comment. */
+  can_answer_text: z.boolean().nullable().optional(),
 })
 
 /** `PUT` and `GET /api/comments/:id/answer` — the question's answer, or none yet. */
@@ -450,6 +466,9 @@ export const QuestionAnswer = z.object({
   object_id: Uuid.optional(),
   choices: z.array(QuestionChoice),
   answer: z.number().int().nullable(),
+  /** Words of the person's own instead of a choice — `answer` is then
+      null. Absent from a server before migration 472. */
+  answer_text: z.string().nullable().optional(),
   answered_by: Uuid.nullable(),
   answered_by_name: z.string().nullable(),
   answered_at: z.string().nullable(),
@@ -1464,6 +1483,17 @@ export const RunRow = z.object({
    */
   scheduled_for: z.string().nullable().optional(),
   run_now: z.boolean().optional(),
+  /**
+   * A trial: a person pressed Try run, and the run read and changed nothing.
+   * Absent from a server from before it.
+   */
+  trial: z.boolean().optional(),
+  /**
+   * A trial's last message — what the agent would have done — as plain
+   * text, at most 8 000 characters. Null until a trial finishes with one,
+   * and on every other run. Agent text: drawn as text, never as Markdown.
+   */
+  answer: z.string().nullable().optional(),
   state: z.enum(['queued', 'running', 'done', 'failed', 'stopped']),
   queued_at: z.string(),
   started_at: z.string().nullable().optional(),
@@ -1767,6 +1797,15 @@ export const RunnerRun = z.object({
   messages: z.array(RunnerWaitingMessage).optional(),
   /** Its task's incoming webhook, or null. Absent from a server before migration 454. */
   from_hook: TaskFromHook.nullable().optional(),
+  /**
+   * A trial: the runner starts the CLI in its
+   * no-change mode and gives it `trial_token`, made for this run alone,
+   * which only reads and stops working when the run ends — never the
+   * agent's own. Only to a claim that named the CLI among those it runs a
+   * trial for; absent on every other run.
+   */
+  trial: z.literal(true).optional(),
+  trial_token: z.string().optional(),
 })
 export const RunnerClaimed = z.object({ run: RunnerRun })
 /** `POST /api/runner/runs/:id/steps` — and whether somebody asked to stop it. */
@@ -1961,7 +2000,7 @@ export type PullMerged = z.infer<typeof PullMerged>
  */
 export const NotificationInInbox = z.object({
   id: Uuid,
-  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`. */
+  /** Why it is here: `mentioned`, `assigned`, `subscribed`, `due`, `replied`, `posted`, `joined`, `added`, `shared`, `reminder`, `unblocked`, `asked`, `unsent`, `deploy_failed`, `signed_in`. */
   reason: z.string(),
   object_type: z.string(),
   object_id: Uuid,
@@ -2004,6 +2043,13 @@ export const NotificationInInbox = z.object({
    * reading it by its id, or `{ all: true }`, reads it. `docs/specs/inbox.md`.
    */
   kept_unread: z.boolean().optional(),
+  /**
+   * Whether the asking session may mark it read: false only on a
+   * `signed_in` note it may not clear — the sign-in's own, or one before a
+   * browser nobody had known — `docs/specs/new-sign-in.md`. Absent on
+   * older servers, where every note may be.
+   */
+  may_read: z.boolean().optional(),
   /**
    * The room, for a note about a room or about one message in it. A
    * reminder on a message (`object_type` `message`)
@@ -3113,6 +3159,8 @@ export const SessionRow = z.object({
   current: z.boolean().optional(),
   /** The workspace's own domain the session was made on — "Safari on iPhone · projects.agency.com". */
   host: z.string().nullable().optional(),
+  /** A sign-in on this device was told to the others as new in the last week — `docs/specs/new-sign-in.md`. Drawn first, marked. */
+  new_sign_in: z.boolean().optional(),
 })
 export const Sessions = z.object({ sessions: z.array(SessionRow) })
 
@@ -3384,6 +3432,8 @@ export const TaskChanged = z.object({
 /** `POST /api/tasks/:id/run`: the agents on a task with a time woken now,
     and its next run after. */
 export const TaskRunNow = z.object({ ok: z.literal(true), next_run_at: z.string().nullable() })
+/** `POST /api/tasks/:id/try` — a trial queued for the task's agents. */
+export const TaskTryRun = z.object({ ok: z.literal(true) })
 
 /** `POST /api/tasks/:id/duplicate`: the copy, and it and its parts as the
     project's list draws them. */
@@ -3460,6 +3510,37 @@ export const TaskMoved = TaskCopied.extend({
   list_color: z.string().nullable(),
 })
 export type TaskMoved = z.infer<typeof TaskMoved>
+
+/**
+ * A task kept as its project's template.
+ * What `POST /api/tasks/:id/template` saved, `PATCH
+ * /api/task-templates/:id` renamed, and each of `GET
+ * /api/projects/:id/task-templates`. The plan only: nobody on it, no
+ * dates. `subtasks` are its parts, in order, by their titles — made under
+ * the task `POST /api/projects/:id/tasks` makes with `template_id`.
+ */
+export const TaskTemplate = z.object({
+  id: Uuid,
+  project_id: Uuid,
+  number: z.number().int(),
+  title: z.string(),
+  body: RichText.nullable(),
+  priority: Priority.nullable(),
+  list_id: Uuid.nullable(),
+  author_id: Uuid,
+  template_at: z.string(),
+  labels: z.array(LabelOnTask),
+  subtasks: z.array(z.lazy(() => TaskTemplatePart)),
+  /** What the one asking may do with it: `rename` (their own, or with
+      `content.edit.any`) and `delete` (their own, or with `task.delete`). */
+  can: z.array(z.string()),
+})
+/** One of a template's subtasks, by its title. */
+export const TaskTemplatePart = z.object({ title: z.string() })
+export type TaskTemplate = z.infer<typeof TaskTemplate>
+/** A project's templates, newest first, a hundred at most. */
+export const TaskTemplates = z.object({ templates: z.array(TaskTemplate) })
+export type TaskTemplates = z.infer<typeof TaskTemplates>
 
 /**
  * A project's feedback page, as its settings section reads it — `GET

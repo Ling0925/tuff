@@ -470,6 +470,11 @@ test('a link pasted in its project’s channel is previewed, and nothing else is
     id: string
   }
   const step = (await (await call(`/api/tasks/${task.id}/steps`, owner.token, 'POST', { title: 'A step' })).json()) as { id: string }
+  /* A template holds a number of the project's, and is no task to show
+     anybody. */
+  const template = (await (await call(`/api/tasks/${task.id}/template`, owner.token, 'POST', { title: 'Template words' })).json()) as {
+    id: string
+  }
   const post = (await (
     await call(`/api/projects/${project}/posts`, owner.token, 'POST', { title: 'Launch moves', publish: true, body: doc('Friday.') })
   ).json()) as { id: string }
@@ -492,6 +497,7 @@ test('a link pasted in its project’s channel is previewed, and nothing else is
     `${base}/${here!.p}/posts/${await n('post', draft.id)}`,
     `${base}/${here!.e}/tasks/${await n('task', other.id)}`,
     `${base}/${here!.p}/tasks/${await n('task', step.id)}`,
+    `${base}/${here!.p}/tasks/${await n('task', template.id)}`,
     `https://elsewhere.example/${here!.ws}/${here!.p}/tasks/1`,
   ]
   // Five addresses a message at most: these go in two messages.

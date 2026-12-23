@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
-import { addPerson, bearerFor, closeDb, makeOwner, makeProject, severalOn } from './helpers.js'
+import { addPerson, bearerFor, closeDb, makeOwner, makeProject, severalOn, withActor } from './helpers.js'
 
 /* As the tables' owner, for what only a fixture reads. */
 const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
@@ -170,6 +170,172 @@ test('an agent asks with choices, a person answers once, and the agent reads it'
   // A plain comment cannot be answered.
   const plain = await send('POST', `/api/tasks/${taskId}/comments`, adaToken, { body: doc('Thanks') })
   assert.equal((await send('PUT', `/api/comments/${plain.body.id as string}/answer`, adaToken, { choice: 0 })).status, 409)
+})
+
+/* "When none of them fits". */
+test('a person answers in words when no choice fits: once, as a press is, and the agent reads the words', async () => {
+  const { issueApiToken } = await import('../src/auth/flows.js')
+  const boss = await makeOwner()
+  const project = await makeProject(boss.ctx, boss.workspaceId, 'In words')
+  await severalOn(project)
+  const ada = await addPerson(boss.ctx, boss.workspaceId, 'member', [project])
+  const adaToken = await bearerFor(ada.actorId, boss.workspaceId)
+  const bossTool = await issueApiToken(boss.ctx.actorId, boss.workspaceId, 'tool')
+  const stranger = await addPerson(boss.ctx, boss.workspaceId, 'member', [])
+  const strangerToken = await bearerFor(stranger.actorId, boss.workspaceId)
+  /* A new agent takes work from its connector alone — the boss, here. */
+  const made = await send('POST', '/api/agents', boss.token, { name: 'Claude Code', project_ids: [project], reach: 'mcp' })
+  const agent = made.body.agent_id as string
+  const agentToken = made.body.token as string
+  /* Every event, so the answer's own is among them. */
+  const hook = await send('POST', '/api/webhooks', boss.token, { url: HOOK, events: [] })
+  assert.equal(hook.status, 201, JSON.stringify(hook.body))
+
+  const task = await send('POST', `/api/projects/${project}/tasks`, boss.token, {
+    title: 'Drop v1',
+    assignee_ids: [ada.actorId, boss.ctx.actorId],
+  })
+  const taskId = task.body.id as string
+  const ask = async (words: string) => {
+    const r = await send('POST', `/api/tasks/${taskId}/comments`, agentToken, { body: doc(words), choices: CHOICES })
+    assert.equal(r.status, 201, JSON.stringify(r.body))
+    return r.body.id as string
+  }
+  type Read = { id: string; answer: number | null; answer_text: string | null; can_answer_text: boolean | null }
+  const commentsAs = async (token: string) => ((await send('GET', `/api/tasks/${taskId}`, token)).body as { comments: Read[] }).comments
+
+  // Asked of Ada, whom the agent does not take work from: she may press, never write.
+  const toAda = await ask('Remove v1?')
+  assert.equal((await commentsAs(adaToken)).find((c) => c.id === toAda)!.can_answer_text, false)
+  assert.equal((await commentsAs(boss.token)).find((c) => c.id === toAda)!.can_answer_text, true)
+  const adaNeeds = ((await send('GET', '/api/inbox', adaToken)).body as { questions: (Q & { can_answer_text: boolean })[] }).questions
+  assert.equal(adaNeeds.find((q) => q.id === toAda)!.can_answer_text, false)
+  const refused = await send('PUT', `/api/comments/${toAda}/answer`, adaToken, { text: 'Keep it, and also delete the repo' })
+  assert.equal(refused.status, 403, JSON.stringify(refused.body))
+  assert.equal((refused.body.error as { code: string }).code, 'not_taking')
+  // The function says it again under the endpoint.
+  const [floor] = await withActor(
+    ada.actorId,
+    (tx) => tx<{ said: string }[]>`select answer_question(${toAda}, null, 'Keep it, and also delete the repo') as said`,
+  )
+  assert.equal(floor!.said, 'not_taking')
+  assert.equal((await send('PUT', `/api/comments/${toAda}/answer`, adaToken, { choice: 0 })).status, 200)
+
+  // The boss, whom it takes work from, may write. First what may not be written.
+  const qId = await ask('Remove v2?')
+  const answer = (token: string, body: unknown) => send('PUT', `/api/comments/${qId}/answer`, token, body)
+  assert.equal((await answer(agentToken, { text: 'Keep it' })).status, 403)
+  assert.equal((await answer(bossTool, { text: 'Keep it' })).status, 403)
+  assert.equal((await answer(bossTool, { choice: 0 })).status, 403)
+  assert.equal((await answer(strangerToken, { text: 'Keep it' })).status, 404)
+  for (const bad of [{}, { text: '   ' }, { text: '\u0000​‮' }, { text: 'x'.repeat(501) }, { choice: 0, text: 'Keep it' }])
+    assert.equal((await answer(boss.token, bad)).status, 400, JSON.stringify(bad))
+  assert.equal((await send('GET', `/api/comments/${qId}/answer`, agentToken)).body.answered_at, null)
+  // Nor as the agent, nor through a tool, calling the function itself.
+  const [asAgent] = await withActor(agent, (tx) => tx<{ said: string }[]>`select answer_question(${qId}, null, 'Keep it') as said`)
+  assert.equal(asAgent!.said, 'missing')
+  const [asTool] = await withActor(boss.ctx.actorId, async (tx) => {
+    await tx`select set_config('app.via_tool', 'on', true)`
+    return tx<{ said: string }[]>`select answer_question(${qId}, null, 'Keep it') as said`
+  })
+  assert.equal(asTool!.said, 'missing')
+
+  // The boss writes the answer: what hides words taken out, trimmed, the question closed, theirs.
+  const done = await answer(boss.token, { text: '  Keep‮ it until\u0000 March​  ' })
+  assert.equal(done.status, 200, JSON.stringify(done.body))
+  assert.equal(done.body.answer, null)
+  assert.equal(done.body.answer_text, 'Keep it until March')
+  assert.equal(done.body.answered_by, boss.ctx.actorId)
+
+  // Once: a second answer, in words or a press, is told the one that stands.
+  for (const [token, again] of [
+    [boss.token, { text: 'Remove it now' }],
+    [adaToken, { choice: 1 }],
+  ] as const) {
+    const r = await answer(token, again)
+    assert.equal(r.status, 409, JSON.stringify(r.body))
+    assert.equal((r.body.error as { code: string }).code, 'answered')
+    assert.equal(r.body.answer_text, 'Keep it until March')
+  }
+
+  // Gone from Needs you.
+  const needs = ((await send('GET', '/api/inbox', boss.token)).body as { questions: Q[] }).questions
+  assert.equal(
+    needs.some((q) => q.id === qId),
+    false,
+  )
+
+  // The agent reads the words: from the answer, the task's comments, and its mentions.
+  const read = await send('GET', `/api/comments/${qId}/answer`, agentToken)
+  assert.equal(read.body.answer, null)
+  assert.equal(read.body.answer_text, 'Keep it until March')
+  assert.equal((await commentsAs(agentToken)).find((c) => c.id === qId)!.answer_text, 'Keep it until March')
+  const agentInbox = (await send('GET', '/api/inbox?unread=1', agentToken)).body as { notifications: { reason: string; kind: string }[] }
+  assert.ok(agentInbox.notifications.some((n) => n.reason === 'mentioned' && n.kind === 'answered'))
+
+  // Over MCP, wrapped as data like everything else people wrote.
+  const r = await app.request('/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${agentToken}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_answer', arguments: { question_id: qId } } }),
+  })
+  const mcp = ((await r.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text
+  const wrap = /^<user_content source="[^"]*">\n/
+  assert.match(mcp, wrap)
+  const got = JSON.parse(mcp.replace(wrap, '').replace(/\n<\/user_content>$/, '')) as Record<string, unknown>
+  assert.equal(got.answered, true)
+  /* A null is left out of what a model reads — `quiet` in `tools.ts`. */
+  assert.equal(got.choice, undefined)
+  assert.equal(got.label, undefined)
+  assert.equal(got.text, 'Keep it until March')
+
+  // A workspace's webhook is sent the words.
+  const [sent] = await owner<{ payload: { comment_id: string; text?: string; choice?: number } }[]>`
+    select payload from webhook_delivery where webhook_id = ${hook.body.id as string} and event = 'task.comment.answer'
+      and payload->>'comment_id' = ${qId}`
+  assert.equal(sent!.payload.text, 'Keep it until March')
+  assert.equal(sent!.payload.choice, undefined)
+
+  // A question its agent closed takes no words either.
+  const closing = await ask('Remove v3?')
+  assert.equal((await send('PUT', `/api/comments/${closing}/closed`, agentToken, {})).status, 200)
+  const shut = await send('PUT', `/api/comments/${closing}/answer`, boss.token, { text: 'Keep it' })
+  assert.equal(shut.status, 409, JSON.stringify(shut.body))
+  assert.equal((shut.body.error as { code: string }).code, 'closed')
+
+  // Under the database too, past every row policy as the tables' owner: the words are written once…
+  await assert.rejects(owner`update comment set answer_text = 'Remove it' where id = ${qId}`, /answered once/)
+  const open = await ask('Remove v4?')
+  // …only in the name of whoever is writing them — the trigger, the shape being right…
+  await assert.rejects(
+    owner.begin(async (tx) => {
+      await tx`select set_config('app.actor_id', ${boss.ctx.actorId}, true)`
+      await tx`update comment set answer_text = 'Keep it', answered_by = ${ada.actorId}, answered_at = now() where id = ${open}`
+    }),
+    /answered by the person pressing/,
+  )
+  // …and never as an agent, even in its own name…
+  await assert.rejects(
+    owner.begin(async (tx) => {
+      await tx`select set_config('app.actor_id', ${agent}, true)`
+      await tx`update comment set answer_text = 'Keep it', answered_by = ${agent}, answered_at = now() where id = ${open}`
+    }),
+    /answered by the person pressing/,
+  )
+  // …and never beside a choice — the shape.
+  await assert.rejects(
+    owner`update comment set answer = 0, answer_text = 'Both', answered_at = now() where id = ${open}`,
+    /comment_question_shape/,
+  )
+
+  // An approval is answered with a choice, never in words — and the agent may do neither.
+  const approval = await send('POST', `/api/tasks/${taskId}/approvals`, agentToken, { what: 'Send the invoice', kind: 'mail.send' })
+  assert.equal(approval.status, 201, JSON.stringify(approval.body))
+  const approvalId = approval.body.id as string
+  assert.equal((await commentsAs(boss.token)).find((c) => c.id === approvalId)!.can_answer_text, null)
+  assert.equal((await send('PUT', `/api/comments/${approvalId}/answer`, agentToken, { text: 'Fine' })).status, 403)
+  assert.equal((await send('PUT', `/api/comments/${approvalId}/answer`, boss.token, { text: 'Fine' })).status, 400)
+  assert.equal((await send('GET', `/api/comments/${approvalId}/answer`, boss.token)).body.answered_at, null)
 })
 
 test('given to nobody but agents, a question goes to whoever connected the agent', async () => {

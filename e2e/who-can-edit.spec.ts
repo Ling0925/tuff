@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { login, openProject, drawnWhole } from './helpers.js'
+import { login, openProject, drawnWhole, pickChoice } from './helpers.js'
 
 /**
  * Who can edit a document. Who may, on every
@@ -66,7 +66,7 @@ test('who can edit: chosen in the panel that says who sees it, people picked in 
   expect(heights.length).toBe(1)
   const panel = page.getByTestId('doc-access-panel')
   const choice = page.getByTestId('doc-editors')
-  await expect(choice).toHaveValue('all')
+  await expect(choice).toHaveAttribute('data-choice', 'all')
   await expect(page.locator('[data-editors-line]')).toHaveText('Anyone who can see it can edit it.')
   await expect(page.locator('[data-can-edit]')).toHaveCount(0)
   await page.getByTestId('audience-project').click()
@@ -74,7 +74,7 @@ test('who can edit: chosen in the panel that says who sees it, people picked in 
 
   /* Chosen people: each row carries its own Can edit, and nothing moves. */
   const tall = (await panel.boundingBox())!.height
-  await choice.selectOption('chosen')
+  await pickChoice(page, 'doc-editors', 'chosen')
   const sam = page.locator('[data-pick-member]').filter({ hasText: 'Sam' })
   const robin = page.locator('[data-pick-member]').filter({ hasText: 'Robin' })
   await expect(sam.locator('[data-can-edit]')).toBeVisible()
@@ -96,13 +96,13 @@ test('who can edit: chosen in the panel that says who sees it, people picked in 
 
   /* Opened again, it says what was saved. */
   await access.click()
-  await expect(page.getByTestId('doc-editors')).toHaveValue('chosen')
+  await expect(page.getByTestId('doc-editors')).toHaveAttribute('data-choice', 'chosen')
   await expect(page.locator('[data-pick-member]').filter({ hasText: 'Sam' }).locator('[data-can-edit]')).toHaveAttribute(
     'aria-pressed',
     'true',
   )
   /* Back to everyone. */
-  await page.getByTestId('doc-editors').selectOption('all')
+  await pickChoice(page, 'doc-editors', 'all')
   const widened = page.waitForResponse((r) => r.url().includes('/editors') && r.request().method() === 'PUT')
   await page.getByTestId('doc-access-save').click()
   expect((await widened).status()).toBe(200)
@@ -130,11 +130,11 @@ test('a document marked for agents starts as its author’s alone, and the panel
   await page.keyboard.press('Escape')
 
   await access.click()
-  await expect(page.getByTestId('doc-editors')).toHaveValue('author')
+  await expect(page.getByTestId('doc-editors')).toHaveAttribute('data-choice', 'author')
   await expect(page.locator('[data-editors-line]')).toHaveText('Marked for agents, so it starts with only its author able to edit.')
   await shot(page, 'who-can-edit-for-agents', page.getByTestId('doc-access-panel'))
   /* Widened again, the line says what that means for agents. */
-  await page.getByTestId('doc-editors').selectOption('all')
+  await pickChoice(page, 'doc-editors', 'all')
   await expect(page.locator('[data-editors-line]')).toHaveText('Agents on the project can edit it too.')
   await page.keyboard.press('Escape')
   expect((await kept(page, 'Website', title)).editors).toBe('author')

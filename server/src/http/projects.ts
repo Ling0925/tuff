@@ -977,6 +977,14 @@ projects.get('/projects/:id/members', async (c) => {
               g.takes_work_from, g.created_by as connected_by,
               /* Whether Tuff can start it, or it comes for its work. */
               g.reach in ('runner', 'webhook') as wakeable,
+              /* Whether a trial can be started for it: reached by runner,
+                 and its runner's last hello said the CLI it runs keeps a
+                 no-change mode. */
+              (g.reach = 'runner' and exists (
+                 select 1 from agent_runner p, jsonb_array_elements(p.clis) e
+                 where p.agent_id = g.actor_id and e->>'name' = g.cli and e->'trial' = 'true'::jsonb)
+               /* and it takes work from the reader, as the press asks. */
+               and agent_takes_from(g.actor_id, ${ctx.actorId})) as can_try,
               case when g.takes_work_from = 'people' then (
                select count(*) from agent_work_giver w
                where w.workspace_id = g.workspace_id and w.agent_id = g.actor_id and w.actor_id <> g.created_by
@@ -1001,7 +1009,7 @@ projects.get('/projects/:id/members', async (c) => {
   )
   /* An agent's last visit, which a task it is working on shows. */
   return c.json({
-    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, chosen_others, wakeable, ...r }) => ({
+    members: rows.map(({ active_at, connected_by_name, takes_work_from, connected_by, chosen_others, wakeable, can_try, ...r }) => ({
       ...faced(r),
       ...(r.agent
         ? {
@@ -1011,6 +1019,7 @@ projects.get('/projects/:id/members', async (c) => {
             takes_work_from: workFromSaid(takes_work_from as WorkFrom),
             ...othersSaid(takes_work_from as WorkFrom, chosen_others),
             wakeable: wakeable === true,
+            ...(can_try === true ? { can_try: true } : {}),
             may_give_work: mayGive(
               ctx,
               { actor_id: String(r.actor_id), takes_work_from: takes_work_from as WorkFrom, created_by: String(connected_by) },

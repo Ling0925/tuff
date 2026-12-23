@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { add, login, make, openProject, viewAnswers } from './helpers.js'
+import { add, login, make, openProject, pickChoice, choiceOptions, viewAnswers } from './helpers.js'
 
 /*
  * Ordered by status.
@@ -71,12 +71,12 @@ test('a list grouped by assignee orders by status in the project’s list order,
   // Grouped by list, it is not offered: every band is one list.
   await viewAnswers(page, true)
   const sort = page.getByTestId('view-sort')
-  await expect(sort.locator('option[value="status"]')).toHaveCount(0)
+  expect(await choiceOptions(page, 'view-sort')).not.toContain('Status')
 
   // Grouped by assignee it is, and orders by the lists.
-  await page.getByTestId('view-group').selectOption('who')
+  await pickChoice(page, 'view-group', 'who')
   await expect(page).toHaveURL(/group=who/)
-  await sort.selectOption('status')
+  await pickChoice(page, 'view-sort', 'status')
   await expect(page).toHaveURL(/sort=status/)
   const byStatus = [...manual, t('Cherry'), t('Apple'), t('Apple part')]
   await expect.poll(rows).toEqual(byStatus)
@@ -99,12 +99,12 @@ test('a list grouped by assignee orders by status in the project’s list order,
   /* Grouped by list again, it settles to manual: the menu says so and the
      mark does not light for it, while the address keeps it waiting. */
   await viewAnswers(page, true)
-  await page.getByTestId('view-group').selectOption('list')
-  await expect(sort).toHaveValue('manual')
+  await pickChoice(page, 'view-group', 'list')
+  await expect(sort).toHaveAttribute('data-choice', 'manual')
   await expect(page).toHaveURL(/sort=status/)
   await expect(page.locator('[data-view-changed]')).toHaveCount(0)
   // And back to an assignee's bands, ordered by status again.
-  await page.getByTestId('view-group').selectOption('who')
-  await expect(sort).toHaveValue('status')
+  await pickChoice(page, 'view-group', 'who')
+  await expect(sort).toHaveAttribute('data-choice', 'status')
   await expect.poll(rows).toEqual(byStatus)
 })

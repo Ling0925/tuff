@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { authHeaders, setSession, type Session } from '../../data/api.js'
+import { signInHeaders, setSession, type Session } from '../../data/api.js'
 import type { OnHost } from '../../data/host.js'
 import { HOST_JOIN as W } from '../../words/hostJoin.js'
 import { AuthShell, field, fieldLook, primaryLook } from '../Access.jsx'
@@ -40,7 +40,7 @@ export function HostJoin({
   const [error, setError] = useState<string | null>(null)
 
   async function post(path: string, body: unknown): Promise<{ status: number; said: Said }> {
-    const r = await fetch(path, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) }).catch(() => null)
+    const r = await fetch(path, { method: 'POST', headers: signInHeaders(), body: JSON.stringify(body) }).catch(() => null)
     return { status: r?.status ?? 0, said: ((await r?.json().catch(() => ({}))) ?? {}) as Said }
   }
 

@@ -2,7 +2,6 @@
 // Built by agent-plugin/build.mjs from the runner's runner/src/hook.js and the modules it imports.
 // Do not edit: change the runner and build again (node agent-plugin/build.mjs).
 import * as __node_fs from 'node:fs'
-import * as __node_http from 'node:http'
 import * as __node_os from 'node:os'
 import * as __node_path from 'node:path'
 import * as __node_url from 'node:url'
@@ -513,7 +512,18 @@ function reader(
   { sendOutput = false, secrets = [], dirs = [], now, onUser = () => {}, onResult = () => {}, onTurn = () => {} } = {},
 ) {
   const steps = new Steps({ now, secrets, dirs })
-  const seen = { session: null, model: null, tokens: null, cost: undefined, result: false, isError: false, errorCode: null, failed: false }
+  /* `words`: the last text the model wrote, whole — a trial's answer. */
+  const seen = {
+    session: null,
+    model: null,
+    tokens: null,
+    cost: undefined,
+    result: false,
+    isError: false,
+    errorCode: null,
+    failed: false,
+    words: null,
+  }
   /* Full steps, asked again at each step: the Mac app's switch can be
      turned off while a run goes, and what comes after it is sent as
      without. `sendOutput` is a boolean, or a function the runner reads
@@ -559,6 +569,7 @@ function reader(
   }
   const text = (s) => {
     settle(false)
+    if (typeof s === 'string' && s.trim()) seen.words = s
     if (full()) steps.add('text', firstLine(s), s)
     else lastText = { step: steps.add('text', firstLine(s), undefined, undefined, { hold: true }), text: s }
   }
@@ -899,42 +910,42 @@ return { TITLE_MAX, THOUGHT_MAX, DETAIL_MAX, CUT_NOTE, KEPT_MAX, TOO_OLD, cut, S
 
 /* ---- runner/src/upload.js */
 const __upload_js = (() => {
-const { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } = __node_fs
-const { request } = __node_http
+const { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } = __node_fs
 const { userInfo } = __node_os
 const { basename, dirname, isAbsolute, join, resolve, sep } = __node_path
-const { fileURLToPath } = __node_url
 /**
  * A file from this machine into Tuff, its bytes never through the model.
- * One program, two ways to Tuff:
+ * One upload, two ways to Tuff:
  *
  * - **Tuff's plugin**: the hook runs it with `--upload` (`hook.js`), with
  *   the agent's token and the one server it may go to (`direct`).
  * - **A run Tuff's runner started**: the runner keeps the token from every
- *   command the agent runs, so it opens a socket for the run that forwards
- *   the upload with the token (`proxy.js`, `uploadRoom`), and runs a copy
- *   of this file from the run's own folder (`throughSocket`).
+ *   command the agent runs, so the agent's command hands its words to the
+ *   run's socket and the runner makes the upload itself, here, with the
+ *   token (`runRoom` in `proxy.js`): every check below is the runner's.
  *
  * Either way it is the screens' own `POST /api/projects/:id/uploads`, and
- * a task's project is found as `read_task` finds a task. It prints one line
- * of JSON on success and one line of words on a refusal.
+ * a task's project is found as `read_task` finds a task.
  *
- * Plain Node and nothing but Node's own modules: the runner copies this
- * file alone into a run's folder, and the plugins carry it inside their
- * built hook.
+ * Nothing but Node's own modules: the plugins carry it inside their built
+ * hook.
  */
-
-
 
 
 
 /** The server's `MAX_FILE_BYTES` (`shared-schema/src/primitives.ts`): past it the upload would be refused anyway. */
 const MAX_BYTES = 50 * 1024 * 1024
-/** The script a run's commands upload with, and the socket it goes through — set by the runner (`proxy.js`). */
+/** The program a run's commands upload with — set by the runner (`proxy.js`, `runRoom`). */
 const PROGRAM_ENV = 'TUFF_UPLOAD'
+/**
+ * The run's upload program as a command line names it: by its path,
+ * written out, since the run's guard reads no variable as a program;
+ * in single quotes when a shell would
+ * split or unescape it (a Windows path, with its backslashes).
+ */
+const uploadWord = (program) => (/^[\w./-]+$/.test(program) ? program : `'${String(program).replaceAll("'", "'\\''")}'`)
+/** Where a runner before 0.7.1 named its socket: no longer set, and an inherited one is dropped (`childEnv`). */
 const SOCKET_ENV = 'TUFF_UPLOAD_SOCKET'
-/** The file beside a run's copy that names the run's working folder (`proxy.js`, `uploadRoom`). */
-const ROOT_FILE = 'root'
 /* How long one request to Tuff may take: fifty megabytes on a slow line. */
 const TIMEOUT_MS = 5 * 60 * 1000
 /* What is read of an answer at most: Tuff's answers here are a few hundred bytes. */
@@ -1062,7 +1073,9 @@ function readUpload(
   { home = accountHome(), platform = process.platform, max = MAX_BYTES, cwd = process.cwd(), root = cwd } = {},
 ) {
   if (typeof path !== 'string' || !path || path.includes('\0')) throw new Refused('Name the file to upload.')
-  const full = resolve(cwd, path)
+  if (!isAbsolute(path) && !(typeof cwd === 'string' && isAbsolute(cwd)))
+    throw new Refused('The folder the command ran in could not be read: name the file by its full path.')
+  const full = resolve(cwd ?? '/', path)
   const windows = platform === 'win32'
   const bound = typeof root === 'string' && isAbsolute(root) ? realDir(root, platform) : null
   if (!bound) throw new Refused('The folder you are working in could not be read, so nothing is uploaded.')
@@ -1157,43 +1170,6 @@ function direct(server, token, fetchImpl = globalThis.fetch) {
   }
 }
 
-/**
- * Through the runner's socket — a run's way. The runner adds the token and
- * forwards only what an upload needs (`proxy.js`, `uploadForwarder`).
- */
-function throughSocket(socketPath) {
-  return (method, path, body, type) =>
-    new Promise((done, fail) => {
-      const req = request(
-        {
-          socketPath,
-          method,
-          path,
-          headers: {
-            host: 'tuff-upload',
-            accept: 'application/json',
-            ...(type ? { 'content-type': type } : {}),
-            ...(body ? { 'content-length': body.length } : {}),
-          },
-          timeout: TIMEOUT_MS,
-        },
-        (res) => {
-          const chunks = []
-          let size = 0
-          res.on('data', (d) => {
-            size += d.length
-            if (size <= ANSWER_MAX) chunks.push(d)
-          })
-          res.on('end', () => done({ status: res.statusCode ?? 0, json: parse(Buffer.concat(chunks).toString('utf8')) }))
-          res.on('error', fail)
-        },
-      )
-      req.on('timeout', () => req.destroy(new Error('timed out')))
-      req.on('error', fail)
-      req.end(body)
-    })
-}
-
 function parse(text) {
   try {
     return JSON.parse(text)
@@ -1271,9 +1247,9 @@ async function upload(argv, send, { home, platform, cwd = process.cwd(), root = 
 }
 
 /**
- * The program's end: the line it prints and how it exits. A network
- * failure is said as Tuff not reached, which in Codex's sandbox is what a
- * command with no network meets.
+ * The plugin's `--upload` to its end: the line it prints and how it exits.
+ * A network failure is said as Tuff not reached, which in Codex's sandbox
+ * is what a command with no network meets.
  */
 async function run(argv, send, { out = process.stdout, err = process.stderr, ...where } = {}) {
   try {
@@ -1289,56 +1265,7 @@ async function run(argv, send, { out = process.stdout, err = process.stderr, ...
     return 1
   }
 }
-
-/**
- * The runner's socket, as the run's environment names it — taken only when
- * it is this user's own socket in a folder nobody else may open, so a path
- * set by something else in the environment sends the file nowhere.
- * Windows' pipe has a random name the runner chose; it is taken as named.
- */
-function socketOf(env, { platform = process.platform, uid = process.getuid?.() } = {}) {
-  const s = env[SOCKET_ENV]
-  if (typeof s !== 'string' || !s) return null
-  if (platform === 'win32') return /^\\\\\.\\pipe\\tuff-upload-[0-9a-f]{48}$/.test(s) ? s : null
-  if (!isAbsolute(s)) return null
-  try {
-    const st = lstatSync(s)
-    const dir = lstatSync(dirname(s))
-    if (!st.isSocket() || !dir.isDirectory() || dir.isSymbolicLink()) return null
-    if ((dir.mode & 0o077) !== 0) return null
-    if (uid !== undefined && (st.uid !== uid || dir.uid !== uid)) return null
-    return s
-  } catch {
-    return null
-  }
-}
-
-/* Run as a program — the runner's copy in a run's folder — and never as a module the hook carries. */
-async function main() {
-  const socket = socketOf(process.env)
-  if (!socket) {
-    process.stderr.write('No upload here: this is for a run Tuff’s runner started. Use upload_file instead.\n')
-    process.exit(1)
-  }
-  /* The run's working folder, which the runner wrote beside this copy: what a file must be inside. */
-  let root = ''
-  try {
-    root = readFileSync(join(dirname(fileURLToPath(import.meta.url)), ROOT_FILE), 'utf8')
-  } catch {}
-  if (!isAbsolute(root)) {
-    process.stderr.write('No upload here: the run’s working folder is not known.\n')
-    process.exit(1)
-  }
-  process.exitCode = await run(process.argv.slice(2), throughSocket(socket), { root })
-}
-
-let entry = false
-try {
-  const here = fileURLToPath(import.meta.url)
-  entry = basename(here) === 'upload.js' && !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(here)
-} catch {}
-if (entry) main()
-return { MAX_BYTES, PROGRAM_ENV, SOCKET_ENV, ROOT_FILE, HANDLE, typeOf, Refused, USAGE, uploadArgs, readUpload, direct, throughSocket, projectOfTask, upload, run, socketOf }
+return { MAX_BYTES, PROGRAM_ENV, uploadWord, SOCKET_ENV, HANDLE, typeOf, Refused, USAGE, uploadArgs, readUpload, direct, projectOfTask, upload, run }
 })()
 
 /* ---- runner/src/hook.js */
@@ -1349,7 +1276,7 @@ const { basename, dirname, isAbsolute, join } = __node_path
 const { fileURLToPath } = __node_url
 const { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } = __basics_js
 const { actOf, lineOf, Steps, TITLE_MAX } = __stream_js
-const { direct, PROGRAM_ENV, run: runUpload } = __upload_js
+const { direct, PROGRAM_ENV, run: runUpload, uploadWord } = __upload_js
 /**
  * Tuff's hook for Claude Code and Codex. One
  * program for both CLIs and every event: it reads the hook's JSON on its
@@ -1816,7 +1743,12 @@ function headers(env, home) {
  * way (`TUFF_UPLOAD`).
  */
 function uploadTarget(env, home) {
-  if (inRun(env)) return { why: `This is a run Tuff’s runner started: upload with "$${PROGRAM_ENV}" <file> --task <task> instead.` }
+  if (inRun(env)) {
+    /* By its path when the run says it: under Claude Code the run's guard reads no variable as a program. */
+    const p = env[PROGRAM_ENV]
+    const word = typeof p === 'string' && isAbsolute(p) && !/[\r\n]/.test(p) ? uploadWord(p) : `"$${PROGRAM_ENV}"`
+    return { why: `This is a run Tuff’s runner started: upload with ${word} <file> --task <task> instead.` }
+  }
   const token = home ? tokenFile(home) : ''
   if (!token)
     return {

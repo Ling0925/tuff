@@ -124,6 +124,31 @@ else if (!streaming) process.exitCode = cfg.exit
   return p
 }
 
+/**
+ * A Claude Code that works for `ms`, then says `lines` and ends by itself,
+ * as a run that finishes well — with what it was started with appended to
+ * `record`, a line each.
+ */
+export function slowStub(dir, { ms, lines, record = null }) {
+  const p = join(dir, 'claude')
+  writeFileSync(
+    p,
+    `#!${process.execPath}
+const fs = require('fs')
+if (process.argv[2] === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0) }
+if (${JSON.stringify(record)}) fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
+process.stdin.resume()
+process.stdin.on('error', () => {})
+setTimeout(() => {
+  for (const l of ${JSON.stringify(lines)}) process.stdout.write(JSON.stringify(l) + '\\n')
+  process.exit(0)
+}, ${Number(ms)})
+`,
+  )
+  chmodSync(p, 0o755)
+  return p
+}
+
 const FAKE_ACP = fileURLToPath(new URL('./fixtures/fake-acp.js', import.meta.url))
 
 /**

@@ -77,7 +77,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_SERVER, flat, isLocalHost, isUuid, sessionId } from './basics.js'
 import { actOf, lineOf, Steps, TITLE_MAX } from './stream.js'
-import { direct, PROGRAM_ENV, run as runUpload } from './upload.js'
+import { direct, PROGRAM_ENV, run as runUpload, uploadWord } from './upload.js'
 
 /** How old Tuff's last answer may be before the hook before a tool asks again. */
 export const FRESH_MS = 20_000
@@ -483,7 +483,12 @@ export function headers(env, home) {
  * way (`TUFF_UPLOAD`).
  */
 export function uploadTarget(env, home) {
-  if (inRun(env)) return { why: `This is a run Tuff’s runner started: upload with "$${PROGRAM_ENV}" <file> --task <task> instead.` }
+  if (inRun(env)) {
+    /* By its path when the run says it: under Claude Code the run's guard reads no variable as a program. */
+    const p = env[PROGRAM_ENV]
+    const word = typeof p === 'string' && isAbsolute(p) && !/[\r\n]/.test(p) ? uploadWord(p) : `"$${PROGRAM_ENV}"`
+    return { why: `This is a run Tuff’s runner started: upload with ${word} <file> --task <task> instead.` }
+  }
   const token = home ? tokenFile(home) : ''
   if (!token)
     return {

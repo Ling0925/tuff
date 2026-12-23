@@ -372,6 +372,19 @@ export function clientOf(c: Asking): string {
 }
 
 /**
+ * The country a request comes from, as two letters: what Cloudflare's
+ * `CF-IPCountry` says, taken only from a request proven to have come
+ * through our Cloudflare (`fromOurEdge`) — anybody else can write the
+ * header. Null everywhere else, a server of one's own included: the place
+ * is never looked up anywhere. `docs/specs/new-sign-in.md`.
+ */
+export function countryOf(c: Asking): string | null {
+  if (!fromOurEdge(c)) return null
+  const said = (c.req.header('cf-ipcountry') ?? '').trim().toUpperCase()
+  return /^[A-Z]{2}$/.test(said) && said !== 'XX' && said !== 'T1' ? said : null
+}
+
+/**
  * Who is signing in from where, for the session about to be made: the
  * address, the browser's name, and the id the browser keeps for itself
  * (`x-device`) — so its tabs and workspaces are one line in the list of
@@ -381,13 +394,21 @@ export function metaOf(c: { req: { header: (name: string) => string | undefined 
   ip: string
   userAgent: string | null
   device: string | null
+  deviceKey: string | null
+  country: string | null
   host: string | null
 } {
   const device = c.req.header('x-device') ?? ''
+  /* The browser's own secret, said only to the ways in and the refresh:
+     a sign-in from a browser that showed it before is not new —
+     `docs/specs/new-sign-in.md`. Only its hash is kept. */
+  const key = c.req.header('x-device-key') ?? ''
   return {
     ip: clientOf(c),
     userAgent: c.req.header('user-agent')?.slice(0, 400) ?? null,
     device: /^[A-Za-z0-9-]{8,64}$/.test(device) ? device : null,
+    deviceKey: /^[A-Za-z0-9_-]{32,128}$/.test(key) ? key : null,
+    country: countryOf(c),
     /* The workspace's own domain this came in on, set only by the edition
        from a signed pair — every session made here is bound to it. */
     host: ((c.get?.('host' as never) as { hostname?: string } | undefined)?.hostname ?? null) as string | null,

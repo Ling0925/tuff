@@ -83,7 +83,7 @@ remote.post('/mcp', async (c) => {
         .catch(() => true),
   }
   /* A token that only reads is offered only the tools that read. */
-  await tuffServer(call, origin(c), reader, { readOnly: ctx.readOnly === true }).connect(transport)
+  await tuffServer(call, origin(c), reader, { readOnly: ctx.readOnly === true, trial: Boolean(ctx.trialRun) }).connect(transport)
   return transport.handleRequest(c.req.raw)
 })
 

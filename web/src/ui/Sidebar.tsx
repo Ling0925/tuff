@@ -1076,9 +1076,11 @@ const HiddenMark = ({ line }: { line: boolean }) => (
  */
 const Heading = ({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) => (
   <>
-    <div className="flex shrink-0 items-end pr-2 group-data-[shut]/sidebar:hidden">
-      {/* The label's own inset is the one every other screen's group uses;
-        here it stands in the column's glyph line, which is eight in. */}
+    <div className="flex shrink-0 items-end group-data-[shut]/sidebar:hidden">
+      {/* The plus stands at the column's right edge, so its ground under
+        the pointer ends where every row's below it does. The label's own
+        inset is the one every other screen's group uses; here it stands in
+        the column's glyph line, which is eight in. */}
       <span className="min-w-px flex-1 [&>*]:px-2">
         <GroupLabel>{children}</GroupLabel>
       </span>

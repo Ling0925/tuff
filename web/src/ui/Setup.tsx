@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AuthShell, field, fieldLook, PasswordField, PASSWORD_MIN, primaryLook } from './Access.jsx'
 import { MailFields, mailSummary } from './MailSettings.jsx'
-import { authHeaders, setSession, type Session } from '../data/api.js'
+import { signInHeaders, setSession, type Session } from '../data/api.js'
 import { draftOf, draftReady, inputOf, type MailDraft, type MailSetup } from '../data/mailSetup.js'
 import { SETUP as W } from '../words/setup.js'
 import { MAIL_SETTINGS as M } from '../words/mailSettings.js'
@@ -42,7 +42,7 @@ const TOKEN = takeToken()
 function ask(path: string, method: string, body?: unknown): Promise<Response> {
   return fetch(`/auth/setup${path}`, {
     method,
-    headers: { ...authHeaders(), 'x-setup-token': TOKEN },
+    headers: { ...signInHeaders(), 'x-setup-token': TOKEN },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
 }

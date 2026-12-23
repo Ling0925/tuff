@@ -11,6 +11,7 @@ import { constants } from 'node:fs'
 import { access, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { TRIAL_CLIS } from './fields.js'
 
 /**
  * The oldest Claude Code that works with the current models. Older ones
@@ -379,4 +380,6 @@ export const forHello = (found, models = {}) =>
       ...(c.broken ? { broken: true } : {}),
       others: c.others,
       ...(models[c.name]?.length ? { models: models[c.name] } : {}),
+      /* It keeps a no-change mode the runner starts a trial in, and it starts: Try run is offered for it. */
+      ...(TRIAL_CLIS.includes(c.name) && !c.outdated && !c.broken ? { trial: true } : {}),
     }))

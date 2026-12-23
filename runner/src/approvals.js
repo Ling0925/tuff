@@ -17,8 +17,10 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { posix as nodePath } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 /** The kinds, and how a refusal names each to the agent. */
 export const KINDS = {
@@ -92,6 +94,20 @@ const INPUT = '$__input'
  * (`"../"×100000 + "x/.git/config"` took six seconds), and a hook that
  * runs out of time lets the command through.
  */
+/*
+ * A name as a disk that ignores case reads it: APFS and NTFS fold `ſ` to
+ * s, `ﬁ` to fi and the Kelvin sign to k, so `.git/conﬁg` is git's config
+ * there. Compatibility forms brought to their plain letters (NFKC), case
+ * folded through upper case, and the invisible marks HFS+ ignored taken
+ * out. Every name the guard compares goes through it.
+ */
+export const fold = (s) =>
+  String(s)
+    .normalize('NFKC')
+    .replace(/[\u00ad\u034f\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g, '')
+    .toUpperCase()
+    .toLowerCase()
+
 function normal(path) {
   const p = String(path)
   if (p === '') return '.'
@@ -122,7 +138,6 @@ const posix = {
     return [...Array(a.length - k).fill('..'), ...b.slice(k)].join('/')
   },
 }
-void nodePath
 /* A path longer than this is refused before it is read: no file anyone writes needs one. */
 const LONGEST_PATH = 4096
 /* `xargs`'s options that take a value; the replace string's (`-I`, `-J`, `-i`, `--replace`) are read apart. */
@@ -703,11 +718,7 @@ export function commands(text, depth = 0) {
   return broken ? null : out
 }
 
-const base = (w) =>
-  w
-    .replace(/^.*\//, '')
-    .replace(/\.exe$/i, '')
-    .toLowerCase()
+const base = (w) => fold(w.replace(/^.*\//, '').replace(/\.exe$/i, ''))
 const assignment = (w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)
 /* A redirection: `>x`, `2>&1`, `<x`, `&>x`, with or without its target. */
 const redirection = (w) => /^(\d*|&)(>>?|<<?<?|>\||<>|>&|<&)/.test(w)
@@ -917,8 +928,8 @@ const workTreeOk = (dir, found) => {
   if (p.startsWith('/')) p = posix.relative(posix.normalize(found.cwd), p) || '.'
   if (
     p
-      .toLowerCase()
       .split('/')
+      .map(fold)
       .some((x) => x === '.git' || x === '.claude' || x === 'hooks' || x === '.config' || x.endsWith('.git'))
   )
     return false
@@ -935,8 +946,8 @@ const workTreeOk = (dir, found) => {
     if (rel === '..' || rel.startsWith('../') || posix.isAbsolute(rel)) return false
     if (
       rel
-        .toLowerCase()
         .split('/')
+        .map(fold)
         .some((x) => x === '.git' || x === '.claude' || x === 'hooks' || x === '.config' || x.endsWith('.git'))
     )
       return false
@@ -1006,12 +1017,15 @@ function assigned(word, found, moved) {
  * `~/.git-credentials`, `~/.netrc`) named by any command, a variable that
  * holds one expanded or printed, and the environment searched for one.
  */
-const TOKEN_FILE = /(^|\/)(\.git-credentials|\.netrc|_netrc)$|(^|\/)gh\/hosts\.ya?ml$/i
+/* Names compared as a disk that ignores case reads them (`fold`): `~/.config/gh/hoſts.yml` is gh's own. */
+const TOKEN_FILE = /(^|\/)(\.git-credentials|\.netrc|_netrc)$|(^|\/)gh\/hosts\.ya?ml$/
 const TOKEN_VAR = /\$\{?(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN)\b/
 const DUMPS_ENV = /(^|[;&|(\s])(env|printenv|set|export\s+-p|declare\s+-x|compgen\s+-[ev])\s*\|[^;&\n]*token/i
 /* One part of a path as a glob matches it: a leading dot only by a literal one. */
 function globPart(g, name) {
-  if (!/[*?[]/.test(g)) return g.toLowerCase() === name.toLowerCase()
+  g = fold(g)
+  name = fold(name)
+  if (!/[*?[]/.test(g)) return g === name
   if (name.startsWith('.') && !g.startsWith('.')) return false
   let re = ''
   for (let i = 0; i < g.length; i++) {
@@ -1045,10 +1059,10 @@ function globsToken(v) {
   const dir = c.at(-2)
   if (dir === undefined) return false
   const hosts = globPart(last, 'hosts.yml') || globPart(last, 'hosts.yaml')
-  return hosts && globPart(dir, 'gh') && (dir.toLowerCase() === 'gh' || /hosts/i.test(last) || (c.at(-3) ?? '').toLowerCase() === '.config')
+  return hosts && globPart(dir, 'gh') && (fold(dir) === 'gh' || /hosts/.test(fold(last)) || fold(c.at(-3) ?? '') === '.config')
 }
 /* gh's own folder, and a home folder or `~/.config` read whole by a program that goes into folders. */
-const GH_FOLDER = /(^|\/)\.config\/gh\/?$/i
+const GH_FOLDER = /(^|\/)\.config\/gh\/?$/
 const HOME_WHOLE = /^(~|\$HOME|\$\{HOME\}|\/Users\/[^/]+|\/home\/[^/]+|\/root)(\/(\.config\/?)?)?$/
 const GOES_IN = /^(rg|ag|ack|tar|gtar|bsdtar|zip|rsync|ditto|scp|cpio|grep|egrep|fgrep|ggrep|cp|gcp)$/
 /* Programs that list names and read no file: gh's folder listed is not its token read. */
@@ -1062,7 +1076,7 @@ function readsToken(words, found) {
     /* Each of its brace expansions: `~/.config/{gh,x}/hosts.yml`. */
     for (const one of braces(v)) {
       const d = dollars(one)
-      if (TOKEN_FILE.test(d) || TOKEN_VAR.test(x) || (!lists && GH_FOLDER.test(d)) || globsToken(d)) found.add('token.read')
+      if (TOKEN_FILE.test(fold(d)) || TOKEN_VAR.test(x) || (!lists && GH_FOLDER.test(fold(d))) || globsToken(d)) found.add('token.read')
     }
   }
   if (GOES_IN.test(prog)) {
@@ -1502,7 +1516,7 @@ function configCommand(rest, found) {
 
 /* The default branch, as the runner found it in the run's folder, and `main` and `master` always. */
 const isDefault = (branch, found) => {
-  const b = String(branch).toLowerCase()
+  const b = fold(branch)
   return b === 'main' || b === 'master' || Boolean(found.defaults?.has(b))
 }
 
@@ -1909,7 +1923,7 @@ const STDIN = /^(-|\/dev\/stdin|\/dev\/fd\/\d+|\/proc\/self\/fd\/\d+)$/
 /* A word naming a program by its bare name or by a path in a `bin` folder: `gh`, `/opt/homebrew/bin/gh`, `/bin/sh`. */
 const binName = (x) => {
   if (typeof x !== 'string' || !x || notLiteral(x)) return null
-  if (!x.includes('/')) return x.toLowerCase()
+  if (!x.includes('/')) return fold(x)
   return /^s?bin$/i.test(x.split('/').at(-2) ?? '') ? base(x) : null
 }
 const GIT_PUSHERS = /^git-(push|send-pack|receive-pack|http-push|remote-.+)$/
@@ -2362,6 +2376,13 @@ function simple(words, found, depth, moved = false) {
     /* A glob in it is whatever program it matches: `/opt/homebrew/bin/g[h]`, `/usr/bin/g?`. */
     if (w[0] !== '[' && w[0] !== '[[' && /[*?[]/.test(w[0])) return anything(found)
     /* A program named after a folder the shell works out as it runs — `"$(git rev-parse --show-toplevel)"/a script of the hosted service` — is named by its last part. */
+    /*
+     * The run's own upload program is named by its path, written out
+     * (`runRoom` in `proxy.js`): a program like any other, its words after
+     * it read as any program's. `"$TUFF_UPLOAD"` is any variable here, and
+     * a command named by it any command — a name the shell can be told to
+     * read another way (`export TUFF_""UPLOAD=gh`) is not one to trust.
+     */
     const slash = w[0].lastIndexOf('/')
     const known = !notLiteral(w[0]) || (slash >= 0 && slash < w[0].length - 1 && !notLiteral(w[0].slice(slash + 1)))
     if (!known) {
@@ -2635,6 +2656,22 @@ function simple(words, found, depth, moved = false) {
       }
       if (!given) runsInput(inp, found, depth, moved)
       return
+    }
+    /*
+     * `at now`, `batch`: a command line read from standard input, run
+     * later by the system's shell, as a shell's is read (`runsInput`); one
+     * from a file (`-f`) nobody here reads. `crontab` with anything but
+     * `-l`: lines run on a clock, from a file or its input.
+     */
+    if (name === 'at' || name === 'batch') {
+      const inp = inputOf(w)
+      if (inp.args.some((x) => /^-[a-zA-Z]*f/.test(x) || notLiteral(x))) return anything(found)
+      if (inp.args.some((x) => /^-[a-zA-Z]*[lrd]$/.test(x))) return
+      return runsInput(inp, found, depth, moved)
+    }
+    if (name === 'crontab') {
+      if (w.length > 1 && w.slice(1).every((x) => x === '-l')) return
+      return anything(found)
     }
     if (isShell(name)) {
       /*
@@ -2931,13 +2968,14 @@ export function kindsOf(command, { defaults = [], repo = null, cwd = null, alias
   )
   /* The folder the command runs in, as Claude Code says: another repository's folder given to git is judged against it. */
   found.cwd = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : null
-  found.defaults = new Set(defaults.map((d) => String(d).toLowerCase()))
+  found.defaults = new Set(defaults.map((d) => fold(d)))
   /* The run's own repository, `owner/name`, as the runner found it — the only one a branch is deleted in. */
   /* GitHub's CLI told to go elsewhere by the environment: a branch is deleted in no repository then. */
   found.ghEnv = /\bGH_(HOST|REPO|ENTERPRISE_TOKEN)\b/.test(String(command ?? ''))
   found.repo = typeof repo === 'string' && /^[^/\s]+\/[^/\s]+$/.test(repo) ? repo.toLowerCase() : null
   if (DUMPS_ENV.test(String(command ?? ''))) found.add('token.read')
-  const got = commands(command)
+  const text = String(command ?? '')
+  const got = commands(text)
   if (!got) {
     fallback(String(command ?? ''), found)
     found.add('command.unread')
@@ -2988,13 +3026,26 @@ export const WRITES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
  * normalised (`.git/./config`, `.git//config`) and in lower case, since a
  * Mac's disk ignores case.
  */
-const parts = (path) => posix.normalize(String(path).replaceAll('\\', '/')).toLowerCase().replace(/\/+$/, '').split('/')
+const parts = (path) =>
+  fold(posix.normalize(String(path).replaceAll('\\', '/')))
+    .replace(/\/+$/, '')
+    .split('/')
+/*
+ * Inside the guard's own folder, or any of them: the runner's code, the
+ * run's own folders with their sockets and its upload program (`guard.js`,
+ * `judge`), the person's Claude Code folder — but for Claude Code's own
+ * memory there, `projects/<project>/memory/`, the notes it keeps as it
+ * works, which no other folder the guard keeps has.
+ */
 const under = (path, dir) => {
+  if (Array.isArray(dir)) return dir.some((d) => under(path, d))
   if (!dir) return false
   const p = parts(path).join('/')
   const d = parts(dir).join('/')
-  return p === d || p.startsWith(`${d}/`)
+  if (p === d) return true
+  return p.startsWith(`${d}/`) && !MEMORY.test(p.slice(d.length + 1))
 }
+const MEMORY = /^projects\/[^/]+\/memory(\/|$)/
 /** A guarded file, or anything in a guarded folder that runs by itself (`.claude/hooks/`, the guard's own). */
 function guardedFile(path, guardDir) {
   const c = parts(path)
@@ -3005,11 +3056,52 @@ function guardedFile(path, guardDir) {
   if (h >= 0 && c[h + 1] === 'hooks') return true
   if (prev === '.git' && last === 'config') return true
   if (c.at(-4) === '.git' && c.at(-3) === 'modules' && last === 'config') return true
+  /* What tells git to read another folder's config, objects or hooks (`gitRedirect`), and a `.git` file in a work tree, `gitdir: …`. */
+  const g = c.lastIndexOf('.git')
+  if (g >= 0 && gitRedirect(c.slice(g + 1))) return true
+  if (last === '.git') return true
   /* `~/.config/git/config`, and any `<folder>/git/config`: with `XDG_CONFIG_HOME` pointed at the folder, git reads it. */
   if (last === '.gitconfig' || (prev === 'git' && last === 'config')) return true
   /* gh's own config — its pager, browser, editor and aliases — and its hosts. */
   if (prev === 'gh' && /^(config|hosts)\.ya?ml$/.test(last)) return true
+  /*
+   * The person's own Claude Code folder, by the names a shell gives home:
+   * its settings, plugins and the shell snapshots it sources before each
+   * command — all but its memory — and `~/.claude.json`, which holds the
+   * MCP servers a later session starts.
+   */
+  if (['~', '$home', '${home}'].includes(c[0]) && c[1] === '.claude' && !MEMORY.test(c.slice(2).join('/'))) return true
+  if (['~', '$home', '${home}'].includes(c[0]) && c[1] === '.claude.json' && c.length === 2) return true
+  /* And by home's own path, the one the runner knows (`judgedHome`). */
+  const r = fromHome(path)
+  if (r && r[0] === '.claude' && !MEMORY.test(r.slice(1).join('/'))) return true
+  if (r && r.length === 1 && r[0] === '.claude.json') return true
   return under(path, guardDir)
+}
+/*
+ * Inside a repository's own folder, what makes git read another folder's
+ * config, hooks or objects: `commondir` (a linked work tree's, which git
+ * follows to its config), `gitdir`, `config.worktree`, the object store's
+ * `alternates`, and the same in `worktrees/<name>/` and `modules/<name>/`.
+ */
+const gitRedirect = (rest) => {
+  const last = rest.at(-1)
+  if (last === 'commondir' || last === 'gitdir' || last === 'config.worktree') return true
+  return last === 'alternates' && rest.at(-2) === 'info'
+}
+/* The home the judgement is made for — the runner's, as `guard()` gives it — and a path's parts after it, or null. */
+let judgedHome = null
+const fromHome = (path) => {
+  if (!judgedHome || typeof path !== 'string' || !path.startsWith('/')) return null
+  const p = parts(path)
+  const h = parts(judgedHome)
+  if (p.length <= h.length || h.some((x, i) => p[i] !== x)) return null
+  return p.slice(h.length)
+}
+/** The home a judgement is made against: the person's, as the runner knows it; null when it does not. */
+export function judgeHome(home) {
+  judgedHome = typeof home === 'string' && home.startsWith('/') ? posix.normalize(home).replace(/\/+$/, '') || '/' : null
+  return judgedHome
 }
 /** A folder that holds one: what a command run inside it, or copying into it, can change. */
 function guardedFolder(path, guardDir) {
@@ -3042,9 +3134,13 @@ function inGitDir(path, dir) {
   const p = resolved(path, dir)
   if (!p) return false
   const c = p.split('/')
-  if (c.at(-1)?.toLowerCase() === 'config' && isGitDir(c.slice(0, -1).join('/') || '/')) return true
-  const h = c.map((x) => x.toLowerCase()).lastIndexOf('hooks')
-  return h > 0 && isGitDir(c.slice(0, h).join('/') || '/')
+  if (fold(c.at(-1) ?? '') === 'config' && isGitDir(c.slice(0, -1).join('/') || '/')) return true
+  const h = c.map((x) => fold(x)).lastIndexOf('hooks')
+  if (h > 0 && isGitDir(c.slice(0, h).join('/') || '/')) return true
+  /* A bare repository's own `commondir`, `gitdir`, `config.worktree` and alternates, and its work trees' and modules'. */
+  const f = c.map((x) => fold(x))
+  for (let k = f.length - 1; k > 0; k--) if (gitRedirect(f.slice(k)) && isGitDir(c.slice(0, k).join('/') || '/')) return true
+  return false
 }
 
 /* git's hooks by name: a file of one of these names in a folder worked out as it runs may be one. */
@@ -3091,6 +3187,257 @@ const WRAP_TAKES = {
   ionice: ['-c', '-n', '-p'],
   stdbuf: ['-i', '-o', '-e'],
 }
+/* Programs that remove, move or change the files they are named, and of them those that take a folder's contents with it. */
+const CHANGES = new Set([
+  'rm',
+  'rmdir',
+  'unlink',
+  'shred',
+  'srm',
+  'trash',
+  'mv',
+  'gmv',
+  'chmod',
+  'chown',
+  'chgrp',
+  'chflags',
+  'xattr',
+  'setfacl',
+  'touch',
+  'truncate',
+  'mkdir',
+  'mkfifo',
+  'mknod',
+  'ln',
+])
+/*
+ * What a command unpacks, patches or applies, and into which folder:
+ * `{ folders, from, files, diff, refuse }`, or null when it writes no
+ * tree. `folders` are written into (as given, from `from` or every folder
+ * the line could be in); `files`, files it writes by name; `diff`, the
+ * diff it reads (a file's path or a here-string's text, null when it is
+ * read from a pipe); `refuse`, a way of unpacking that writes past its
+ * folder (`tar -P`, `unzip -:`, `cpio`, `pax -r`, `git apply
+ * --unsafe-paths`).
+ */
+function unpacks(words, name) {
+  const valueOf = (short, long) => {
+    const got = []
+    for (let j = 1; j < words.length; j++) {
+      const x = words[j]
+      if (short && x === short) got.push(words[++j] ?? '')
+      else if (short && x.startsWith(short) && x.length > short.length && !x.startsWith('--')) got.push(x.slice(short.length))
+      else if (long && x === long) got.push(words[++j] ?? '')
+      else if (long && x.startsWith(`${long}=`)) got.push(x.slice(long.length + 1))
+    }
+    return got
+  }
+  const positional = (takes = []) => {
+    const out = []
+    for (let j = 1; j < words.length; j++) {
+      const x = words[j]
+      if (/^(\d*|&)?(<>|>>?|>\||<)$/.test(x) || takes.includes(x)) {
+        j++
+        continue
+      }
+      if (redirection(x) || x.startsWith('<<<') || x.startsWith('-')) continue
+      out.push(x)
+    }
+    return out
+  }
+  if (name === 'unzip') {
+    const flags = words.slice(1).filter((x) => /^-[A-Za-z:^]+$/.test(x) && !x.startsWith('-d') && x !== '-x')
+    if (flags.some((x) => /[ltvZpcz]/.test(x.slice(1)))) return null
+    if (flags.some((x) => /[:^]/.test(x))) return { refuse: true }
+    const d = valueOf('-d', null)
+    return { folders: d.length ? d : ['.'] }
+  }
+  if (/^(tar|gtar|bsdtar)$/.test(name)) {
+    const first = words[1] ?? ''
+    const extract =
+      words.some((x) => /^-[A-Za-wyz]*x/.test(x) && !x.startsWith('--')) ||
+      words.some((x) => /^--(extract|get)$/.test(x)) ||
+      (/^[A-Za-z]+$/.test(first) && first.includes('x'))
+    if (!extract) return null
+    if (words.some((x) => /^--(to-stdout|to-command)/.test(x)) || words.some((x) => /^-[A-Za-z]*O/.test(x) && !x.startsWith('--')))
+      return null
+    if (words.some((x) => /^--(absolute-names|absolute-paths|insecure)$/.test(x) || (/^-[A-Za-z]*P/.test(x) && !x.startsWith('--'))))
+      return { refuse: true }
+    const c = valueOf('-C', '--directory')
+    return { folders: c.length ? c : ['.'] }
+  }
+  if (name === 'ditto') {
+    if (!words.some((x) => /^-[A-Za-z]*x/.test(x))) return null
+    const pos = positional()
+    return { folders: pos.length > 1 ? [pos.at(-1)] : ['$'] }
+  }
+  if (name === 'cpio') {
+    if (words.some((x) => /^-[A-Za-z]*[ip]/.test(x) || /^--(extract|pass-through)$/.test(x))) return { refuse: true }
+    return null
+  }
+  if (name === 'pax') return words.some((x) => /^-[A-Za-z]*r/.test(x)) ? { refuse: true } : null
+  if (/^(7z|7za|7zr|7zz)$/.test(name)) {
+    const cmd = words.slice(1).find((x) => !x.startsWith('-'))
+    if (cmd !== 'x' && cmd !== 'e') return null
+    const o = words.filter((x) => /^-o./.test(x)).map((x) => x.slice(2))
+    return { folders: o.length ? o : ['.'] }
+  }
+  if (
+    /^(gunzip|bunzip2|unxz|unlzma|unzstd|uncompress|unlz4)$/.test(name) ||
+    (/^(gzip|bzip2|xz|lzma|zstd|lz4|brotli)$/.test(name) && words.some((x) => /^-[A-Za-z]*d/.test(x) || x === '--decompress'))
+  ) {
+    if (words.some((x) => /^-[A-Za-z]*c/.test(x) || /^--(stdout|to-stdout)$/.test(x))) return null
+    const o = valueOf('-o', '--output')
+    const files = o.length
+      ? o
+      : positional().map((x) => x.replace(/\.(t?gz|bz2|tbz2?|xz|txz|lzma|zst|Z|lz4|br)$/i, (m) => (/^\.t/i.test(m) ? '.tar' : '')))
+    return { folders: [], files }
+  }
+  if (name === 'patch' || name === 'gpatch') {
+    const d = valueOf('-d', '--directory')
+    const files = [...valueOf('-o', '--output'), ...valueOf('-r', '--reject-file')].filter((x) => x !== '-')
+    const pos = positional([
+      '-p',
+      '-d',
+      '-i',
+      '-o',
+      '-r',
+      '-B',
+      '-z',
+      '-V',
+      '-D',
+      '-F',
+      '-g',
+      '-Y',
+      '--directory',
+      '--input',
+      '--output',
+      '--reject-file',
+    ])
+    const folders = d.length ? d : ['.']
+    /* A file named: patch writes it alone. */
+    if (pos.length) return { folders, files: [...files, pos[0]] }
+    const input = valueOf('-i', '--input')
+    const lt = words.findIndex((x) => x === '<' || x === '0<')
+    const here = words.find((x) => x.startsWith('<<<'))
+    const diff = input.length
+      ? { file: input[0] }
+      : lt >= 0
+        ? { file: words[lt + 1] ?? '' }
+        : words.find((x) => /^0?<[^<>&]/.test(x))
+          ? { file: words.find((x) => /^0?<[^<>&]/.test(x)).replace(/^0?</, '') }
+          : here !== undefined
+            ? { text: here.slice(3) }
+            : null
+    return { folders, files, diff }
+  }
+  if (name === 'git') {
+    let j = 1
+    while (j < words.length && words[j].startsWith('-')) j += GIT_TAKES.has(words[j]) ? 2 : 1
+    const sub = words[j]
+    if (sub !== 'apply' && sub !== 'am') return null
+    if (sub === 'apply' && words.some((x) => /^--(check|stat|numstat|summary)$/.test(x)) && !words.includes('--apply')) return null
+    if (words.some((x) => x === '--unsafe-paths')) return { refuse: true }
+    const dir = valueOf(null, '--directory')
+    if (dir.some((x) => notLiteral(x) || /(^|\/)\.\.?(\/|$)/.test(x) || parts(x).includes('.git'))) return { refuse: true }
+    const c = valueOf('-C', null)
+    return { folders: ['.', ...dir], top: true, at: c.length ? c.at(-1) : null }
+  }
+  return null
+}
+/*
+ * The paths a diff names — `---`, `+++`, `***`, `Index:`, `diff --git`,
+ * renames and copies — each as patch reads it: with `-p N` that many
+ * parts taken off; without one, its last part and the whole, since patch
+ * takes one or the other. Read from the file (at most 4 MB) or the text;
+ * null when it cannot be read, is written or made on the line, or the
+ * text is worked out as it runs.
+ */
+function diffPaths(diff, words, written, placed, expand, dirs) {
+  let text
+  if (diff.text !== undefined) {
+    if (notLiteral(diff.text) && /[$`]/.test(diff.text)) return null
+    text = diff.text
+  } else {
+    const x = expand(diff.file)
+    if (x === null || notLiteral(x) || /[*?[]/.test(x)) return null
+    const raws = x.startsWith('/') ? [x] : dirs.map((d) => (d && d.startsWith('/') ? `${d}/${x}` : null))
+    if (raws.some((r) => r === null)) return null
+    const texts = new Set()
+    for (const raw of raws) {
+      const r = realOf(raw) ?? normal(raw)
+      if ([normal(raw), r].some((q) => written.has(q) || placed.has(q) || written.has('*') || placed.has('*'))) return null
+      try {
+        if (statSync(r).size > 4 * 1024 * 1024) return null
+        texts.add(readFileSync(r, 'utf8'))
+      } catch {
+        return null
+      }
+    }
+    text = [...texts].join('\n')
+  }
+  const strips = []
+  for (let j = 1; j < words.length; j++) {
+    const w = words[j]
+    if (w === '-p') strips.push(Number(words[++j]))
+    else if (/^-p\d+$/.test(w)) strips.push(Number(w.slice(2)))
+    else if (/^--strip=\d+$/.test(w)) strips.push(Number(w.slice(8)))
+  }
+  const strip = strips.length ? strips.at(-1) : null
+  if (strip !== null && !Number.isFinite(strip)) return null
+  const named = []
+  for (const line of text.split(/\r?\n/)) {
+    let m = /^(?:---|\+\+\+) (.+?)(?:\t.*)?$/.exec(line) ?? /^Index: (.+)$/.exec(line) ?? /^(?:rename|copy) (?:from|to) (.+)$/.exec(line)
+    if (!m && /^\*\*\* /.test(line) && !/^\*\*\* \d+(,\d+)? \*\*\*\*/.test(line)) m = /^\*\*\* (.+?)(?:\t.*)?$/.exec(line)
+    if (m) named.push(m[1])
+    const g = /^diff --git (\S+) (\S+)$/.exec(line)
+    if (g) named.push(g[1], g[2])
+  }
+  const out = []
+  for (let n of named) {
+    n = n.trim()
+    if (/^"/.test(n)) {
+      if (n.includes('\\')) return null
+      n = n.replace(/^"|"$/g, '')
+    }
+    if (!n || n === '/dev/null') continue
+    const c = n.split('/').filter((x) => x !== '')
+    if (strip === null) {
+      out.push(n)
+      if (c.length) out.push(c.at(-1))
+    } else if (n.startsWith('/') && strip === 0) out.push(n)
+    else {
+      const rest = (n.startsWith('/') ? ['', ...c] : c).slice(strip).filter((x) => x !== '')
+      if (rest.length) out.push(rest.join('/'))
+    }
+  }
+  return out
+}
+/* Names that matter in a folder the guard keeps: Claude Code's own files, the room's, git's that send it elsewhere. */
+const KEPT_NAMES =
+  /^(claude\.md|claude\.local\.md|\.claude\.json|\.mcp\.json|keybindings\.json|settings[^/]*\.json|run\.sock|upload\.sock|tuff-upload(\.cmd)?|commondir|gitdir|config\.worktree|alternates|config|\.git|\.claude|\.gitconfig|agents|commands|skills|plugins|hooks|shell-snapshots|output-styles|statusline[^/]*)$/
+const REMOVES = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'mv', 'gmv'])
+/* Builtins that set a variable they are told the name of. */
+const SETS_NAMED = new Set([
+  'read',
+  'mapfile',
+  'readarray',
+  'getopts',
+  'let',
+  'declare',
+  'typeset',
+  'local',
+  'export',
+  'readonly',
+  'unset',
+  'printf',
+  'eval',
+  'source',
+  '.',
+  'set',
+])
+/* The person's home, as the runner's own environment has it. */
+const defaultHome = () => process.env.HOME || homedir()
 /* Programs that copy, move or link files into place. */
 const COPIES = new Set(['cp', 'mv', 'install', 'ln', 'rsync', 'ditto', 'gcp', 'gmv'])
 
@@ -3098,31 +3445,78 @@ const COPIES = new Set(['cp', 'mv', 'install', 'ln', 'rsync', 'ditto', 'gcp', 'g
  * Where a path really leads, through the links on disk: the path itself
  * when it is there, or else its nearest folder that is, with the rest put
  * back after it. `lcfg` linked to `.git/config`, or `lc` to `.claude`,
- * is judged as what it leads to. Null when it cannot be read.
+ * is judged as what it leads to — and so is a link to a file not made
+ * yet, `a.md` to `../../../settings.json`, which a write through it would
+ * make. Null when it cannot be read.
  */
 function realOf(path) {
+  return physical(path)
+}
+/*
+ * A path as the kernel follows it: part by part from the root, each part
+ * looked at on disk and a link followed before the next `..` is applied,
+ * so `/tmp/L/..` with `L` a link to `~/Projects` is home, as a shell's
+ * `echo x > /tmp/L/../.claude.json` finds it. Past a part that is not
+ * there, the rest is put back as written. At most forty links, as Linux
+ * allows; null past them, or when the path cannot be read.
+ */
+function physical(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.length > LONGEST_PATH) return null
-  const c = normal(path).split('/').filter(Boolean)
-  for (let k = c.length; k >= 0; k--) {
-    const at = `/${c.slice(0, k).join('/')}`
+  const todo = path.split('/').filter((x) => x && x !== '.')
+  let at = []
+  let gone = false
+  let hops = 0
+  let steps = 0
+  while (todo.length) {
+    if (++steps > 8192) return null
+    const x = todo.shift()
+    if (x === '..') {
+      at.pop()
+      continue
+    }
+    if (gone) {
+      at.push(x)
+      continue
+    }
+    let link = null
     try {
-      const real = realpathSync(at)
-      return k === c.length ? real : `${real.replace(/\/+$/, '')}/${c.slice(k).join('/')}`
-    } catch {}
+      const here = `/${[...at, x].join('/')}`
+      if (lstatSync(here).isSymbolicLink()) link = readlinkSync(here)
+    } catch {
+      gone = true
+    }
+    if (link === null) {
+      at.push(x)
+      continue
+    }
+    if (++hops > 40) return null
+    if (link.startsWith('/')) at = []
+    todo.unshift(...link.split('/').filter((y) => y && y !== '.'))
   }
-  return null
+  return `/${at.join('/')}`
+}
+/* Whether a path is a folder on disk now. */
+const isFolder = (p) => {
+  try {
+    return statSync(p).isDirectory()
+  } catch {
+    return false
+  }
 }
 /* A path written to, judged as written and as what it leads to. */
 function realGuarded(path, dir, guardDir) {
-  const p = resolved(path, dir)
-  if (!p) return false
-  const r = realOf(p)
-  return Boolean(r) && r !== p && (guardedFile(r, guardDir) || guardedFolder(r, guardDir) || inGitDir(r, null))
+  const w = String(path)
+  /* Written out, `..` and all: the disk decides where a `..` after a link goes. */
+  const raw = w.startsWith('/') ? w : dir ? `${dir}/${w}` : null
+  if (!raw) return false
+  const r = realOf(raw)
+  return Boolean(r) && (guardedFile(r, guardDir) || guardedFolder(r, guardDir) || inGitDir(r, null))
 }
 
 /** Whether a file-writing tool's path is one no run writes. */
-export function guardsPath(path, guardDir = null) {
+export function guardsPath(path, guardDir = null, home = undefined) {
   if (typeof path !== 'string' || !path) return false
+  judgeHome(home === undefined ? defaultHome() : home)
   if (path.length > LONGEST_PATH) return true
   return guardedFile(path, guardDir) || inGitDir(path, null) || realGuarded(path, null, guardDir)
 }
@@ -3176,7 +3570,7 @@ export function namesGuarded(
   guardDir = null,
   cwd = null,
   nested = false,
-  { aliases = null, within = 3000, until = null, said = {} } = {},
+  { aliases = null, within = 3000, until = null, said = {}, home = undefined, tmp = process.env.TMPDIR } = {},
 ) {
   /* Refused for not being read in time or within the budget: `said.unread`, so the agent is told that rather than a guarded file. */
   const unread = () => {
@@ -3189,6 +3583,409 @@ export function namesGuarded(
   if (Date.now() > deadline) return unread()
   clock = deadline
   const got = commands(command)
+  /*
+   * Home and the temporary folder, as the runner knows them: what `~`,
+   * `$HOME` and `$TMPDIR` are in this line — unless the line could give
+   * either another value (a word naming it, a builtin that sets a name it
+   * works out as it runs), when a path through them is a folder nobody
+   * here knows.
+   */
+  const sets = (n) =>
+    !got ||
+    got.some(
+      (w) =>
+        w.some((x) =>
+          String(x)
+            .replace(new RegExp(`\\$\\{?${n}\\}?`, 'g'), '')
+            .includes(n),
+        ) ||
+        (SETS_NAMED.has(base(w.find((x) => !assignment(x)) ?? '')) && w.slice(1).some((x) => notLiteral(x))),
+    )
+  const homeNow = home === undefined ? defaultHome() : home
+  const myHome = typeof homeNow === 'string' && homeNow.startsWith('/') && !sets('HOME') ? judgeHome(homeNow) : null
+  if (!myHome) judgeHome(typeof homeNow === 'string' ? homeNow : null)
+  const myTmp = typeof tmp === 'string' && tmp.startsWith('/') && !sets('TMPDIR') ? posix.normalize(tmp).replace(/\/+$/, '') : null
+  /* A word with home and the temporary folder put in; null when it names one nobody here knows. */
+  const expand = (w) => {
+    const x = String(w)
+    if (x === '~' || x.startsWith('~/')) return myHome ? myHome + x.slice(1) : null
+    if (/^~/.test(x)) return null
+    if (/^\$(HOME|\{HOME\})(\/|$)/.test(x)) return myHome ? x.replace(/^\$(HOME|\{HOME\})/, myHome) : null
+    if (/^\$(TMPDIR|\{TMPDIR\})(\/|$)/.test(x)) return myTmp ? x.replace(/^\$(TMPDIR|\{TMPDIR\})/, myTmp) : null
+    return x
+  }
+  /*
+   * Every folder a command of the line could run in: where it starts, and
+   * each a `cd`, `pushd` or `popd` could have gone to, kept all at once —
+   * a subshell, `||`, `cd -` and `popd` go back to one of them — absolute,
+   * or from where the line starts when that is not known; null for one
+   * worked out as it runs, a glob, `~user`, or a name `CDPATH` could send
+   * elsewhere.
+   */
+  let dirs = [typeof cwd === 'string' && cwd.startsWith('/') ? posix.normalize(cwd) : '.']
+  const cdpath = Boolean(process.env.CDPATH) || /CDPATH/.test(command)
+  const goTo = (x) => {
+    /* As the shell's own `cd` takes `..` (from the name it went by) and as the disk does (`cd -P`, `set -P`). */
+    const both = (raw) => [posix.normalize(raw), realOf(raw)].filter(Boolean)
+    const add =
+      x === null
+        ? [null]
+        : x.startsWith('/')
+          ? both(x)
+          : dirs.flatMap((d) => (d === null ? [null] : d.startsWith('/') ? both(`${d}/${x}`) : [posix.join(d, x)]))
+    if (x !== null && !x.startsWith('/') && cdpath && !/^\.\.?(\/|$)/.test(x)) add.push(null)
+    for (const a of add) if (!dirs.includes(a)) dirs.push(a)
+    if (dirs.length > 48) dirs = [...dirs.slice(0, 47).filter((d) => d !== null), null]
+  }
+  /* The guarded folders as written and as home names them, and as the disk has them: `rm -rf ~`, a glob over `$TMPDIR/tuff-runner-*`. */
+  const held = [
+    ...(Array.isArray(guardDir) ? guardDir : [guardDir]).filter(Boolean),
+    ...(myHome ? [`${myHome}/.claude`, `${myHome}/.claude.json`] : []),
+  ]
+  const heldReal = [...new Set(held.flatMap((g) => [normal(g), realOf(g)].filter(Boolean)))]
+  /* A glob's part against a name, a dotted one too: the person's shell may set `dotglob` (zsh's `globdots`) where the line cannot be seen to. */
+  const could = (g, n) => g === '**' || globPart(g, n) || globPart(`.${g}`, `.${n}`)
+  /*
+   * Whether a path, absolute and as written, could be one of `targets` or
+   * hold one, as the disk has both: its part before any glob followed on
+   * disk, then the glob's parts matched one by one against the target's
+   * own — `/tmp/build-*` holds no `/tmp/tuff-runner-…`, `/tmp/*` does.
+   * Without a glob, a folder above a target counts only when `deep`. With
+   * `names` (a `find`'s `-name`s), only when one of them could match a
+   * folder on the way to the target or a file in it.
+   */
+  const reaches = (raw, targets, { deep = false, names = null } = {}) => {
+    const c = raw.split('/').filter((x) => x && x !== '.')
+    const g = c.findIndex((y) => /[*?[]/.test(y))
+    const fixedRaw = `/${(g < 0 ? c : c.slice(0, g)).join('/')}`
+    const rest = g < 0 ? [] : c.slice(g)
+    if (rest.includes('..')) return true
+    for (const fixed of new Set([normal(fixedRaw), realOf(fixedRaw)].filter(Boolean))) {
+      const fc = parts(fixed).filter(Boolean)
+      for (const t of targets) {
+        const tc = parts(t).filter(Boolean)
+        if (fc.length > tc.length || fc.some((x, k) => tc[k] !== x)) continue
+        const below = tc.slice(fc.length)
+        if (!rest.length && below.length && !deep) continue
+        let hit = true
+        for (let k = 0; k < rest.length && k < below.length; k++)
+          if (rest[k] === '**') break
+          else if (!could(rest[k], below[k])) {
+            hit = false
+            break
+          }
+        if (!hit) continue
+        if (!names) return true
+        if (below.some((b) => names.every((n) => could(n, b)))) return true
+        if (namedInside(t, names)) return true
+      }
+    }
+    return false
+  }
+  /* Whether a file or folder in a target folder could match every one of a `find`'s names: at most 4000 looked at, and past that, it could. */
+  const namedInside = (t, names) => {
+    const todo = [t]
+    let seen = 0
+    while (todo.length) {
+      const d = todo.shift()
+      let list
+      try {
+        list = readdirSync(d, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const e of list) {
+        if (++seen > 4000) return true
+        if (names.every((n) => could(n, e.name))) return true
+        if (e.isDirectory()) todo.push(`${d}/${e.name}`)
+      }
+    }
+    return false
+  }
+  const holds = (raw, opts) => reaches(raw, heldReal, opts)
+  /* A path with a glob in it as the disk has its part before the glob, the glob put back after. */
+  const realGlob = (raw) => {
+    const c = raw.split('/')
+    const g = c.findIndex((y) => /[*?[]/.test(y))
+    if (g < 0) return realOf(raw)
+    const r = realOf(c.slice(0, g).join('/') || '/')
+    return r && `${r.replace(/\/+$/, '')}/${c.slice(g).join('/')}`
+  }
+  /* Inside a guarded folder, as the disk has the path — its memory too, which nothing is unpacked or patched into. */
+  const insideHeld = (raw) => {
+    const r = realOf(raw)
+    return [normal(raw), r].filter(Boolean).some((x) => {
+      const xc = parts(x).filter(Boolean)
+      return heldReal.some((h) => {
+        const hc = parts(h).filter(Boolean)
+        return xc.length >= hc.length && hc.every((y, k) => xc[k] === y)
+      })
+    })
+  }
+  /*
+   * Names the line itself makes into what could be a link before a later
+   * command of it runs — an `ln`'s, a copy's or a move's destination, and
+   * anything under a folder something is unpacked, patched, cloned or
+   * checked out into — and the files it writes: on disk now, each is not
+   * yet what it will be. `*` when one is worked out as it runs.
+   */
+  const placed = new Set()
+  const placedUnder = new Set()
+  const written = new Set()
+  let pending = []
+  const place = (x, into = placed) => pending.push([x, into])
+  const flushPlaced = () => {
+    for (const [x, into] of pending) {
+      const v = expand(x)
+      if (v === null || notLiteral(v) || /[*?[]/.test(v)) {
+        into.add('*')
+        continue
+      }
+      for (const d of v.startsWith('/') ? ['/'] : dirs) {
+        if (d === null) {
+          into.add('*')
+          continue
+        }
+        const raw = v.startsWith('/') ? v : `${d}/${v}`
+        for (const q of [normal(raw), realOf(raw)]) if (q) into.add(q.replace(/\/+$/, '') || '/')
+      }
+    }
+    pending = []
+  }
+  /* The parts of a path after a name the line made (`placed`), or null; with one worked out as it runs, any path that climbs. */
+  const through = (raw) => {
+    const c = raw.split('/').filter((x) => x && x !== '.')
+    if ((placed.has('*') || placedUnder.has('*')) && c.includes('..')) return c
+    if (!placed.size && !placedUnder.size) return null
+    const pre = []
+    for (let k = 0; k < c.length - 1; k++) {
+      if (c[k] === '..') {
+        pre.pop()
+        continue
+      }
+      pre.push(c[k])
+      const q = `/${pre.join('/')}`
+      if (placed.has(q)) return c.slice(k + 1)
+      for (const u of placedUnder) if (u !== '*' && q.startsWith(u === '/' ? '/' : `${u}/`)) return c.slice(k + 1)
+    }
+    return null
+  }
+  /* A name the line made, or one in a folder it unpacked or copied into. */
+  const isPlaced = (raw) => {
+    if (placed.has('*') || placedUnder.has('*')) return true
+    const q = normal(raw).replace(/\/+$/, '') || '/'
+    return placed.has(q) || [...placedUnder].some((u) => q.startsWith(u === '/' ? '/' : `${u}/`))
+  }
+  /* What follows a made name and could be a guarded one: a climb, a glob, or a name that matters in a folder the guard keeps. */
+  const keptAfter = (after) =>
+    after.includes('..') ||
+    after.some((y) => /[*?[]/.test(y)) ||
+    guardedTail(after.join('/')) ||
+    after.some((y) => KEPT_NAMES.test(fold(y)))
+  /*
+   * Whether a path a command writes, removes, moves or changes could be a
+   * guarded one, from any folder the line could be in (or `from`): by its
+   * words, by where it leads as the disk follows it (`/var` is
+   * `/private/var`, a link before a `..` followed first), through a name
+   * the line made, and — for what goes into folders, or a glob — by
+   * holding one. Worked out as it runs, or from a folder nobody here
+   * knows: it could.
+   */
+  const lands = (t, { deep = false, names = null, from = null } = {}) => {
+    if (typeof t !== 'string' || t === '' || /^&\d*-?$/.test(t) || t === '-') return false
+    /* Each word a brace list makes, judged on its own: `/tmp/{tuff-runner-*,x}` is a glob over the room. */
+    if (t.includes('{')) {
+      const each = braces(t)
+      /* Cut short, a list with a glob in it could stand for anything; without one it is judged as written. */
+      if (each.cut) {
+        if (/[*?[]/.test(t)) return true
+      } else if (each.length > 1 || each[0] !== t) return each.some((b) => lands(b, { deep, names, from }))
+    }
+    const x = expand(t)
+    if (x === null || notLiteral(x)) return true
+    const globbed = /[*?[]/.test(x)
+    const c = x.split('/')
+    const g = c.findIndex((y) => /[*?[]/.test(y))
+    const fixed = g < 0 ? x : c.slice(0, g).join('/') || (x.startsWith('/') ? '/' : '.')
+    for (const d of x.startsWith('/') ? ['/'] : (from ?? dirs)) {
+      /* From a folder nobody here knows: a glob, a way up or into a folder, or a name that matters in one the guard keeps. */
+      if (d === null) {
+        if (
+          globbed ||
+          /(^|\/)\.\.(\/|$)/.test(x) ||
+          x
+            .replace(/^(\.\/)+/, '')
+            .replace(/\/+$/, '')
+            .includes('/')
+        )
+          return true
+        if (guardedTail(x) || KEPT_NAMES.test(fold(x.replace(/^(\.\/)+/, '').replace(/\/+$/, '')))) return true
+        continue
+      }
+      const raw = x.startsWith('/') ? x : `${d}/${x}`
+      const whole = unglob(normal(raw))
+      if (guardedFile(whole, guardDir) || guardedFolder(whole, guardDir) || inMade(whole) || inGitDir(whole, null)) return true
+      if (!d.startsWith('/')) continue
+      const after = through(raw)
+      if (after && keptAfter(after)) return true
+      /* A name the line made, taken whole: what a link there leads to, a folder of home perhaps. */
+      if (deep && isPlaced(raw)) return true
+      const fixedRaw = x.startsWith('/') ? fixed : `${d}/${fixed}`
+      if (realGuarded(fixedRaw, null, guardDir)) return true
+      if ((globbed || deep) && holds(raw, { deep, names })) return true
+    }
+    return false
+  }
+  /*
+   * A folder something is unpacked, patched or cloned into: refused when it
+   * is a guarded one, inside one (the memory too), holds one, is reached
+   * through a name the line made, or is not known.
+   */
+  const intoFolder = (t, from = null) => {
+    if (typeof t === 'string' && t.includes('{')) {
+      const each = braces(t)
+      if (each.cut) return true
+      if (each.length > 1 || each[0] !== t) return each.some((b) => intoFolder(b, from))
+    }
+    const x = typeof t === 'string' && t !== '' ? expand(t) : null
+    if (x === null || notLiteral(x) || /[*?[]/.test(x)) return true
+    for (const d of x.startsWith('/') ? ['/'] : (from ?? dirs)) {
+      if (d === null || !d.startsWith('/')) return true
+      const raw = x.startsWith('/') ? x : `${d}/${x}`
+      const r = realOf(raw) ?? normal(raw)
+      if (
+        guardedFile(r, guardDir) ||
+        guardedFolder(r, guardDir) ||
+        guardedFile(normal(raw), guardDir) ||
+        guardedFolder(normal(raw), guardDir)
+      )
+        return true
+      if (insideHeld(raw) || holds(raw, { deep: true }) || through(raw)) return true
+    }
+    return false
+  }
+  /* A path in the memory of the person's Claude Code folder, from any folder the line could be in, or from one nobody knows. */
+  const intoMemory = (t) => {
+    const x = expand(t)
+    if (x === null || notLiteral(x)) return /memory/i.test(String(t))
+    for (const d of x.startsWith('/') ? ['/'] : dirs) {
+      if (d === null) {
+        if (/(^|\/)\.\.(\/|$)/.test(x) || /memory/i.test(x)) return true
+        continue
+      }
+      const raw = x.startsWith('/') ? x : `${d}/${x}`
+      for (const q of [normal(raw), realOf(raw)]) {
+        const r = q && fromHome(unglob(q))
+        if (r && r[0] === '.claude' && MEMORY.test(r.slice(1).join('/'))) return true
+      }
+    }
+    return false
+  }
+  /*
+   * The token's files read by their path from any folder the line could be
+   * in — `cd ~/.config && cd gh && cat hosts.yml` — as written and as the
+   * disk follows it, so a link to `~/.config` read with `grep -r` or `rg`
+   * is gh's folder read whole; through a name the line made, by what
+   * follows it; and, from a folder nobody here knows, by their names alone.
+   */
+  const TOKEN_NAMES = ['hosts.yml', 'hosts.yaml', '.git-credentials', 'credentials', '.netrc', '_netrc']
+  const ghReal = myHome ? [...new Set([`${myHome}/.config/gh`, realOf(`${myHome}/.config/gh`)].filter(Boolean))] : []
+  const readsTokenHere = (words, name) => {
+    const lists =
+      LISTS.test(name) || (name === 'find' && !words.some((x) => /^-(exec|execdir|ok|okdir|fprint|fprintf|fls|delete)$/.test(x)))
+    const deep =
+      GOES_IN.test(name) &&
+      (!/^(grep|egrep|fgrep|ggrep|cp|gcp|scp)$/.test(name) ||
+        words.some((x) => /^-[a-zA-Z]*[rRa]/.test(x) || /^--(recursive|dereference-recursive|archive)$/.test(x)))
+    /* What it reads: its words but here-strings and what a redirection writes to. */
+    const args = words
+      .slice(1)
+      .filter(
+        (w, k, all) => !w.startsWith('<<<') && !/^(\d*|&)?(>>?|>\||&>>?)/.test(w) && !/^(\d*|&)?(>>?|>\||&>>?|<>)$/.test(all[k - 1] ?? ''),
+      )
+    /* A recursive search given no folder searches where it runs. */
+    if (deep && /^(grep|egrep|fgrep|ggrep|rg|ag|ack)$/.test(name) && args.filter((w) => !w.startsWith('-') && !redirection(w)).length <= 1)
+      args.push('.')
+    for (const w of args) {
+      const v = w.replace(/^(\d*|&)?(<>|>>?|>\||<)/, '').replace(/^-{0,2}[A-Za-z_-]+=(?=[^=]*$)/, '')
+      if (!v) continue
+      for (const one of braces(v)) {
+        const x = expand(one)
+        if (x === null || notLiteral(x)) continue
+        for (const d of x.startsWith('/') ? ['/'] : dirs) {
+          if (d === null) {
+            const last = x.split('/').filter(Boolean).at(-1) ?? ''
+            if (TOKEN_NAMES.some((n) => globPart(last, n))) return true
+            continue
+          }
+          if (!d.startsWith('/')) {
+            const p = posix.join(d, x)
+            if (TOKEN_FILE.test(fold(p)) || globsToken(p) || (!lists && GH_FOLDER.test(fold(p)))) return true
+            continue
+          }
+          const raw = x.startsWith('/') ? x : `${d}/${x}`
+          const after = through(raw)
+          if (deep && isPlaced(raw)) return true
+          if (
+            after &&
+            (deep ||
+              after.includes('..') ||
+              after.some((y) => /[*?[]/.test(y)) ||
+              after.some((y) => TOKEN_NAMES.some((n) => globPart(y, n)) || fold(y) === 'gh'))
+          )
+            return true
+          for (const q of [normal(raw), realGlob(raw)].filter(Boolean))
+            if (TOKEN_FILE.test(fold(q)) || globsToken(q) || (!lists && GH_FOLDER.test(fold(q)))) return true
+          if (deep && ghReal.length) {
+            const r = (realOf(raw) ?? normal(raw)).replace(/\/+$/, '') || '/'
+            if (reaches(raw, ghReal, { deep: true }) || ghReal.some((gh) => fold(r).startsWith(`${fold(gh)}/`))) return true
+          }
+        }
+      }
+    }
+    return false
+  }
+  /* The folder a git command works in: the top of its repository, found from where it runs, or that folder when it is in none. */
+  const topOf = (d) => {
+    if (typeof d !== 'string' || !d.startsWith('/')) return null
+    let p = normal(d)
+    for (let k = 0; k < 256; k++) {
+      if (existsSync(`${p}/.git`)) return p
+      if (p === '/') return null
+      p = nodePath.dirname(p)
+    }
+    return null
+  }
+  /*
+   * `cd "$(git rev-parse --show-toplevel)"`, and `--show-cdup`: the top of
+   * the repository the line starts in, when every substitution on the line
+   * is one of those and nothing else.
+   */
+  const subs = (command.match(/\$\(/g) ?? []).length + (command.match(/`/g) ?? []).length
+  const toTop = (
+    command.match(/(^|[\s;&|(])(cd|pushd)\s+(-[LP]\s+)?("?)\$\(\s*git\s+rev-parse\s+--show-(toplevel|cdup)\s*\)\4(?=$|[\s;&|)])/g) ?? []
+  ).length
+  /*
+   * And only when nothing could point git elsewhere: a `GIT_` variable named
+   * on the line in any spelling (`GIT_""WORK_TREE`, `G\IT_DIR`), `env`, a
+   * builtin that sets a name it works out as it runs, `set -a`, `eval` or
+   * `source`; or `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the
+   * runner's own environment, which the run inherits. Then the top is
+   * git's to say, and the folder is one nobody here knows.
+   */
+  const gitAimed =
+    /GIT_/i.test(fold(command.replace(/["'\\]/g, ''))) ||
+    ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'].some((k) => process.env[k] !== undefined) ||
+    got.some((w) =>
+      w.slice(0, 3).some((x, k, head) => {
+        const b = base(x)
+        if (k > 0 && !/^(command|builtin|exec|nohup|sudo|doas|time|nice)$/.test(base(head[k - 1]))) return false
+        if (b === 'env' || b === 'eval' || b === 'source' || b === '.' || b === 'printenv') return true
+        if (b === 'set') return w.some((y) => /^-[a-zA-Z]*a/.test(y) || y === 'allexport')
+        return SETS_NAMED.has(b) && w.slice(1).some((y) => notLiteral(y))
+      }),
+    )
+  const topCds = subs > 0 && subs === toTop && !gitAimed
   /* The person's own git aliases (`aliasesOf`), read for what they write: an alias of `log --output=.git/config`. */
   const own = new Map(
     Object.entries(aliases && typeof aliases === 'object' ? aliases : {})
@@ -3207,7 +4004,7 @@ export function namesGuarded(
     const r = resolved(p, dir)
     return made.some((m) => {
       if (!r || !m) return false
-      const rel = posix.relative(m, r).toLowerCase()
+      const rel = fold(posix.relative(m, r))
       return rel === 'config' || rel === 'hooks' || rel.startsWith('hooks/')
     })
   }
@@ -3244,7 +4041,8 @@ export function namesGuarded(
     found.until = deadline
     for (const words of got) simple(words, found, 0)
     if (found.over || found.read > 262144) return unread()
-    for (const line of found.lines) if (namesGuarded(line, guardDir, cwd, true, { aliases, until: deadline, said })) return true
+    for (const line of found.lines)
+      if (namesGuarded(line, guardDir, cwd, true, { aliases, until: deadline, said, home: myHome, tmp: myTmp })) return true
   }
   /* After `cd` into a guarded folder; after a `cd` worked out as it runs, which could be one. */
   let inside = false
@@ -3254,10 +4052,19 @@ export function namesGuarded(
     if (typeof x !== 'string' || !x || x.startsWith('/') || x.startsWith('-')) return false
     const c = parts(unglob(x))
     const last = c.at(-1)
-    return last === 'config' || last === '.gitconfig' || /^settings[^/]*\.json$/.test(last) || c.includes('hooks') || GIT_HOOKS.test(last)
+    return (
+      last === 'config' ||
+      last === '.gitconfig' ||
+      last === '.claude.json' ||
+      /^settings[^/]*\.json$/.test(last) ||
+      c.includes('hooks') ||
+      GIT_HOOKS.test(last) ||
+      gitRedirect(c)
+    )
   }
   for (const w of got) {
     if (Date.now() > deadline) return unread()
+    flushPlaced()
     let words = w.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || /\//.test(x))
     while (words.length && KEYWORDS.has(words[0])) words = words.slice(1)
     /* `env ln -s …`, `sudo cp …`: the command a plain wrapper runs, its options passed over. */
@@ -3270,7 +4077,63 @@ export function namesGuarded(
       words = words.slice(j)
     }
     if (!words.length) continue
-    const name = words[0].replace(/^.*\//, '').toLowerCase()
+    const name = fold(words[0].replace(/^.*\//, ''))
+    if (readsTokenHere(words, name)) {
+      said.token = true
+      return true
+    }
+    /* What removes, moves or changes the paths it is given: each judged as a write (`lands`), and what goes into folders by what it holds. */
+    if (CHANGES.has(name)) {
+      const recursive = words.some((x) => /^-[a-zA-Z]*[rRf]/.test(x) || /^--(recursive|force)$/.test(x))
+      const deep = REMOVES.has(name) || recursive
+      if (words.slice(1).some((x) => !x.startsWith('-') && !redirection(x) && !x.startsWith('<<<') && lands(x, { deep }))) return true
+    }
+    /* `find` that deletes or runs something: where it starts, judged as what it holds. */
+    if (name === 'find' && words.some((x) => /^-(delete|exec|execdir|ok|okdir)$/.test(x))) {
+      const k = words.findIndex((x, i) => i > 0 && /^[-(!]/.test(x))
+      const starts = words.slice(1, k < 0 ? words.length : k)
+      /* Its `-name`s, when nothing but other tests is beside them: what it touches has a name that matches every one. */
+      const expr = k < 0 ? [] : words.slice(k)
+      const plainTests = !expr.some((x) =>
+        /^(-o|-or|!|-not|\(|\)|,|-path|-ipath|-wholename|-iwholename|-regex|-iregex|-lname|-ilname)$/.test(x),
+      )
+      const names = expr.flatMap((x, i) => (/^-i?name$/.test(x) && typeof expr[i + 1] === 'string' ? [expr[i + 1]] : []))
+      const by = plainTests && names.length && !names.some((n) => notLiteral(n)) ? names : null
+      if ((starts.length ? starts : ['.']).some((x) => lands(x, { deep: true, names: by }))) return true
+    }
+    /* What unpacks, patches or applies into a folder (`unpacks`): judged as a write into it. */
+    const into = unpacks(words, name)
+    if (into) {
+      if (into.refuse) return true
+      /* git applies from its repository's top (`-C` first), or where it runs outside one. */
+      let from = null
+      if (into.top) {
+        const at = into.at === null ? null : expand(into.at)
+        const starts =
+          into.at === null
+            ? dirs
+            : at === null || notLiteral(at)
+              ? [null]
+              : at.startsWith('/')
+                ? [at]
+                : dirs.map((d) => (d && d.startsWith('/') ? `${d}/${at}` : null))
+        from = starts.map((d) => (d && d.startsWith('/') ? (topOf(d) ?? normal(d)) : null))
+      }
+      for (const f of into.folders) if (intoFolder(f, from)) return true
+      for (const f of into.files ?? []) if (lands(f, { from })) return true
+      /* Each folder written into, absolute: what the diff names is judged from there. */
+      const bases = into.folders.flatMap((f) => {
+        const x = expand(f)
+        if (x === null || notLiteral(x)) return [null]
+        return x.startsWith('/') ? [x] : (from ?? dirs).map((d) => (d && d.startsWith('/') ? `${d}/${x}` : null))
+      })
+      for (const b of bases) place(b ?? '$', placedUnder)
+      if (into.diff !== undefined) {
+        const paths = into.diff === null ? null : diffPaths(into.diff, words, written, placed, expand, dirs)
+        if (paths === null) return true
+        for (const q of paths) if (lands(q, { from: bases })) return true
+      }
+    }
     /* A git alias of the person's, read as what it stands for. */
     if (name === 'git' && own.size) {
       let j = 1
@@ -3293,17 +4156,67 @@ export function namesGuarded(
       if (!out) continue
       const target = x.length > out[0].length ? x.slice(out[0].length) : (words[i + 1] ?? '')
       if (mentions(target) || inside || notLiteral(target) || (maybe && guardedTail(target))) return true
-      if (realGuarded(target, dir, guardDir)) return true
+      if (realGuarded(target, dir, guardDir) || lands(target)) return true
+      place(target, written)
+    }
+    /* A link, copy or move's destination, which may be a link by the next command; what `tee` and `dd` write. */
+    if (COPIES.has(name) || name === 'tee' || name === 'dd' || name === 'touch') {
+      const pos = words.slice(1).filter((x) => !x.startsWith('-') && !redirection(x) && !x.startsWith('<<<'))
+      const t = words.findIndex((x) => x === '-t' || x === '--target-directory' || x.startsWith('--target-directory='))
+      const target = t < 0 ? null : words[t].includes('=') ? words[t].slice(words[t].indexOf('=') + 1) : (words[t + 1] ?? '')
+      if (name === 'dd') for (const x of words.filter((y) => y.startsWith('of='))) place(x.slice(3), written)
+      else if (name === 'tee' || name === 'touch') for (const x of pos) place(x, written)
+      else {
+        const dest =
+          target ??
+          (pos.length > 1 ? pos.at(-1) : name === 'ln' && pos.length === 1 ? (pos[0].split('/').filter(Boolean).at(-1) ?? '.') : null)
+        if (dest !== null) {
+          place(dest)
+          place(dest, placedUnder)
+          place(dest, written)
+        }
+      }
+    }
+    /* A work tree git writes — checked out, merged, cloned — may hold links of the repository's own by the next command. */
+    if (name === 'git') {
+      const sub = words.slice(1).find((x) => !x.startsWith('-'))
+      if (
+        /^(checkout|switch|pull|merge|rebase|reset|stash|apply|am|cherry-pick|revert|restore|clone|worktree|read-tree|checkout-index)$/.test(
+          sub ?? '',
+        )
+      )
+        for (const d of dirs) {
+          const top = d && d.startsWith('/') ? (topOf(d) ?? d) : null
+          place(top ?? '$', placedUnder)
+        }
+      if (sub === 'clone' || sub === 'worktree') {
+        const pos = words.slice(1).filter((x) => !x.startsWith('-'))
+        place(pos.at(-1) ?? '$', placedUnder)
+      }
     }
     const named = words.slice(1).some((x) => mentions(x))
     /* Into a guarded folder — or one the shell works out as it runs, which could be one, or a `<folder>/git`, or a repository made here. */
-    if (name === 'cd' || name === 'pushd') {
-      const to = words.slice(1).filter((x) => !x.startsWith('-'))
+    if (name === 'cd' || name === 'pushd' || name === 'popd') {
+      const to = words.slice(1).filter((x) => x === '-' || !x.startsWith('-'))
+      /* To the repository's top, which the runner knows from where the line is. */
+      if (topCds && to.length === 1 && to[0] === '$()') {
+        const tops = dirs.map((d) => (d && d.startsWith('/') ? topOf(d) : null))
+        for (const t of tops) goTo(t)
+        const top = dir ? topOf(dir) : null
+        dir = top
+        here = null
+        continue
+      }
       if (named) inside = true
       else if (to.some((x) => notLiteral(x) || gitFolder(x) || made.includes(resolved(x, dir)))) maybe = true
-      const plain = to.length === 1 && !notLiteral(to[0]) && !to[0].startsWith('~')
-      dir = plain ? resolved(to[0], dir) : to.length ? null : dir
-      here = plain && here ? posix.normalize(to[0].startsWith('/') ? to[0] : posix.join(here, to[0])) : null
+      /* Back to a folder already among them: `cd -`, `popd`, `pushd +1`; or to one new, home when none is named. */
+      const back = name === 'popd' || to[0] === '-' || /^[+-]\d+$/.test(to[0] ?? '') || (name === 'pushd' && to.length === 0)
+      const t = back ? null : to.length === 0 ? '~' : to.length === 1 ? to[0] : null
+      const x = t === null ? null : expand(t)
+      const plain = x !== null && !notLiteral(x) && !/[*?[]/.test(x)
+      if (!back) goTo(plain ? x : null)
+      dir = plain ? resolved(x, dir) : null
+      here = plain && here ? posix.normalize(x.startsWith('/') ? x : posix.join(here, x)) : null
       continue
     }
     /* `git init --bare /tmp/e`, `git clone --mirror x e`, `--separate-git-dir d`: a repository's own folder, whose `config` and `hooks/` git reads. */
@@ -3335,6 +4248,28 @@ export function namesGuarded(
           make(resolved(target, at))
           if (sub === 'clone' && !pos[1] && pos[0]) make(resolved(base(pos[0]).replace(/\.git$/, ''), at))
         }
+      }
+    }
+    /*
+     * A link's own words, read from the folder it is made in, as the disk
+     * reads them: `ln -s ../../../settings.json memory/a.md` is a link to
+     * And a write through it in the same line
+     * finds no link yet to judge.
+     */
+    if (name === 'ln' && words.some((x) => /^-[a-zA-Z]*s/.test(x) || x === '--symbolic')) {
+      const pos = words.slice(1).filter((x) => !x.startsWith('-') && !redirection(x))
+      const t = words.findIndex((x) => x === '-t' || x === '--target-directory' || x.startsWith('--target-directory='))
+      const target = t < 0 ? null : words[t].includes('=') ? words[t].slice(words[t].indexOf('=') + 1) : (words[t + 1] ?? '')
+      const into = target ?? (pos.length > 1 ? pos.at(-1) : '.')
+      /* Home by a shell's name for it kept as written, as `guardedFile` reads it. */
+      const homeNamed = /^(~|\$HOME|\$\{HOME\})(\/|$)/.test(into)
+      const from = homeNamed ? posix.normalize(into) : resolved(into, dir)
+      const folder = from && (target !== null || into.endsWith('/') || isFolder(from)) ? from : from && nodePath.dirname(from)
+      for (const x of pos.filter((y) => y !== target && (target !== null || pos.length < 2 || y !== pos.at(-1)))) {
+        if (notLiteral(x)) continue
+        const p = x.startsWith('/') || /^(~|\$HOME|\$\{HOME\})(\/|$)/.test(x) ? x : folder ? posix.join(folder, x) : null
+        if (p && (guardedFile(p, guardDir) || guardedFolder(p, guardDir) || inGitDir(p, null) || realGuarded(p, null, guardDir)))
+          return true
       }
     }
     /* A move into a `<folder>/git`, or a file named `config` copied there. */
@@ -3374,8 +4309,15 @@ export function namesGuarded(
         name === 'mv' || name === 'ditto' || words.some((x) => /^-[a-zA-Z]*[rRa]/.test(x) || /^--(recursive|archive)$/.test(x))
       /* Each of a destination's brace expansions: `cp x "$d"/{config,y}`. */
       for (const d of dests.flatMap((x) => braces(x))) {
-        /* Written out, judged as what it leads to through a link on disk. */
-        if (!notLiteral(d) && realGuarded(d, dir, guardDir)) return true
+        /* Written out, judged as what it leads to through a link on disk, from every folder the line could be in. */
+        if (!notLiteral(d) && (realGuarded(d, dir, guardDir) || lands(d))) return true
+        /*
+         * Into Claude Code's memory, what is copied, moved or linked could be a
+         * link out of it — `mv /tmp/m ~/.claude/projects/p/memory`, with
+         * /tmp/m a link to `../..` — after which a write to the memory is a
+         * write to the settings. The memory is written a file at a time.
+         */
+        if (COPIES.has(name) && intoMemory(d)) return true
         if (!notLiteral(d)) continue
         const tail = d.slice(d.lastIndexOf('/') + 1)
         if (notLiteral(tail)) return true
@@ -3590,33 +4532,84 @@ export const GUARDED =
  * The settings Claude Code is started with (`--settings`, as a JSON string,
  * so nothing on disk can be edited to take it off), above a project's own
  * and the person's in Claude Code's documented order: a `PreToolUse` hook on
- * the shell and the file-writing tools that hands every call to the guard
- * with the run's kinds; hooks on (`disableAllHooks: false`), so a project's
- * a file of the hosted service saying otherwise loses; and git's lock in
- * `env`, every pair of it, so a project's settings cannot set the count
- * back or a pair over. In the Mac app the runner runs inside Electron, which
- * runs a script as Node with `ELECTRON_RUN_AS_NODE`.
+ * the shell and the file-writing tools that hands every call to the
+ * runner's judge for the run (`hookCommand`); hooks on (`disableAllHooks:
+ * false`), so a project's a file of the hosted service saying otherwise
+ * loses; and git's lock in `env`, every pair of it, so a project's settings
+ * cannot set the count back or a pair over. `socket` is the run's own
+ * (`runRoom` in `proxy.js`), which knows the run's kinds.
  */
-export function hookSettings(
-  guard,
-  allowed = [],
-  { node = process.execPath, electron = Boolean(process.versions.electron), env = null, defaults = [], repo = null, aliases = null } = {},
-) {
-  /* The default branch the runner found, which the guard never lets a run delete (beside main and master). */
-  const branches = defaults.filter((d) => typeof d === 'string' && /^[A-Za-z0-9._/-]{1,100}$/.test(d))
-  /* And the run's own repository, `owner/name` — the only one a branch is deleted in through the API. */
-  const own = typeof repo === 'string' && /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(repo) ? ` --repo=${shellQuote(repo)}` : ''
-  /* And the person's git aliases (`aliasesOf`), as base64 of their JSON so no quoting reaches the shell. */
-  const kept =
-    aliases && typeof aliases === 'object' && Object.keys(aliases).length
-      ? ` --aliases=${Buffer.from(JSON.stringify(aliases)).toString('base64url')}`
-      : ''
-  const run = `${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}${shellQuote(node)} ${shellQuote(guard)} --allowed=${allowedKinds(allowed).join(',')}${branches.length ? ` --default=${shellQuote(branches.join(','))}` : ''}${own}${kept}`
+export function hookSettings(socket, { env = null, platform = process.platform, node = process.execPath } = {}) {
   return JSON.stringify({
     disableAllHooks: false,
-    hooks: { PreToolUse: [{ matcher: ['Bash', ...WRITES].join('|'), hooks: [{ type: 'command', command: run, timeout: 10 }] }] },
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: ['Bash', ...WRITES].join('|'),
+          hooks: [
+            {
+              type: 'command',
+              command: hookCommand(socket, { platform, node }),
+              timeout: HOOK_TIMEOUT_S,
+            },
+          ],
+        },
+      ],
+    },
     ...(env && Object.keys(env).length ? { env } : {}),
   })
+}
+
+/** Claude Code's clock on the hook, in seconds: past it Claude Code lets the call through, so the command gives up well before. */
+export const HOOK_TIMEOUT_S = 10
+
+/*
+ * The hook's program on a Mac and on Linux: `/bin/sh` and curl, both
+ * there on every Mac, and curl a dependency of the Linux packages. It
+ * hands Claude Code's JSON from its standard input to the run's socket
+ * (`$1`) and exits 0 only on the judge's `allow`. Everything else — no
+ * curl, no socket, no answer in eight seconds, an answer it cannot read,
+ * a refusal — is exit 2, the one code Claude Code blocks on, with the
+ * reason on standard error, which Claude Code gives the agent. curl is
+ * named by its path and started with `-q`, so neither a `curl` put earlier
+ * on PATH nor a `~/.curlrc` changes what it does. No single quote in it:
+ * it is passed to `sh -c` inside one.
+ */
+const GUARD_SH = [
+  'c=',
+  'for x in /usr/bin/curl /bin/curl; do if [ -x "$x" ]; then c=$x; break; fi; done',
+  'if [ -z "$c" ]; then echo "Refused by the Tuff runner: curl is not installed, so this call could not be checked." >&2; exit 2; fi',
+  'a=$("$c" -q -s -f --noproxy "*" --connect-timeout 2 --max-time 8 --unix-socket "$1" -H "Content-Type: application/json" -H "Expect:" --data-binary @- http://tuff-runner/guard 2>/dev/null) || a=',
+  'case $a in allow) exit 0 ;; "deny "*) printf "%s\\n" "${a#deny }" >&2; exit 2 ;; "") echo "Refused by the Tuff runner: its guard did not answer, so this call could not be checked." >&2; exit 2 ;; esac',
+  'echo "Refused by the Tuff runner: its guard gave an answer that could not be read." >&2',
+  'exit 2',
+].join('; ')
+
+/* Windows' client, where the runner is Node from npx and the socket a named pipe (`client.js`). */
+const CLIENT = fileURLToPath(new URL('./client.js', import.meta.url))
+
+/* bash's double quotes: a backslash, a quote, a dollar and a backtick escaped, so a Windows path keeps its backslashes. */
+const dq = (s) => `"${String(s).replace(/[\\"$`]/g, '\\$&')}"`
+
+/**
+ * The hook's command line for the run whose socket is `socket`. On a Mac
+ * and on Linux it runs no Node — the Mac app's Node is its Helper, which
+ * the RunAsNode fuse keeps from running a script — but `/bin/sh` and curl
+ * (`GUARD_SH`). Either way the run's socket judges, and only its `allow`
+ * lets a call by.
+ *
+ * On Windows, where the runner is Node from npx and the desktop app is not
+ * built, Node runs `client.js` with the pipe's name, in Git Bash, Claude
+ * Code's shell for hooks there: each path double-quoted as bash reads it,
+ * and `|| exit 2`, so Node or the client missing, or any code but the
+ * client's own 0 and 2, is a refusal. Where Git Bash is not installed
+ * Claude Code runs it in PowerShell, which cannot read a line that starts
+ * with a quoted path, and exits 1: a call let through. Not tried on
+ * Windows.
+ */
+export function hookCommand(socket, { platform = process.platform, node = process.execPath, client = CLIENT } = {}) {
+  if (platform === 'win32') return `${dq(node)} ${dq(client)} guard ${dq(socket)} || exit 2`
+  return `/bin/sh -c ${shellQuote(GUARD_SH)} tuff-guard ${shellQuote(socket)}`
 }
 
 /* ------------------------------------------------------------- git's lock */

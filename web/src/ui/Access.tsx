@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { edition } from '../edition.jsx'
-import { AFTER_SIGN_IN, api, authHeaders, Refused, setSession, signOut, stored, type Session } from '../data/api.js'
+import { AFTER_SIGN_IN, api, authHeaders, signInHeaders, Refused, setSession, signOut, stored, type Session } from '../data/api.js'
 import { Icon } from './glyphs.jsx'
 import { now } from '../data/words.js'
 import { ACCESS as W } from '../words/access.jsx'
@@ -344,7 +344,7 @@ function ChangeOfAddress({ token }: { token: string }) {
       if (!link.needs_session) {
         const r = await fetch('/auth/verify', {
           method: 'POST',
-          headers: authHeaders(),
+          headers: signInHeaders(),
           body: JSON.stringify({ token, pressed: true }),
         }).catch(() => null)
         const done = link.kind === 'approve' ? 'approved' : 'changed'
@@ -470,7 +470,7 @@ function Confirmation({ token }: { token: string }) {
     void (async () => {
       const r = await fetch('/auth/verify', {
         method: 'POST',
-        headers: authHeaders(),
+        headers: signInHeaders(),
         body: JSON.stringify({ token }),
       }).catch(() => null)
       if (r?.ok) {

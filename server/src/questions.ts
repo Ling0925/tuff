@@ -71,6 +71,26 @@ export const approvalColumn = (tx: Tx) => tx`
   ) end as approval`
 
 /**
+ * Whether the reader may answer a question on `c` in words — "When none of
+ * them fits" in the agent questions spec: only somebody the agent
+ * that asks takes work from, since the
+ * words reach it as work does. Null on a comment that is not a question,
+ * and on an approval, which is never answered in words.
+ */
+export const answerTextColumn = (tx: Tx) => tx`
+  case when c.choices is not null and c.approval_kind is null
+       then agent_takes_from(c.author_id, current_actor()) end as can_answer_text`
+
+/**
+ * The words of an answer, as they are kept: control characters but the
+ * line break, zero-width characters and direction overrides taken out —
+ * a NUL would not be stored, and the rest hide what the words say from the
+ * person reading them. Then trimmed.
+ */
+export const answerWords = (s: string): string =>
+  s.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim()
+
+/**
  * Who an approval is asked of: the person
  * who connected the agent, and whoever holds `manage` on the project, each
  * only if they can read the task; at most ten. With nobody left, the

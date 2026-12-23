@@ -47,6 +47,11 @@ export const COMMENTS = say({
     (choice: string) => `Resposta: ${choice}`,
     (choice: string) => `已回答：${choice}`,
   ],
+  /* None of the choices fits: the person writes the answer — "When none
+     of them fits". Google Forms' Other and Your answer. */
+  other: ['Other…', 'Autre…', 'Outro…'],
+  yourAnswer: ['Your answer', 'Votre réponse', 'Sua resposta'],
+  sendAnswer: ['Send answer', 'Envoyer la réponse', 'Enviar resposta'],
   couldNotAnswer: [
     'Couldn’t send your answer. Try again.',
     'Impossible d’envoyer votre réponse. Réessayez.',

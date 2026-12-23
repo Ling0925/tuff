@@ -1251,7 +1251,7 @@ access.post('/oauth/exchange', async (c) => {
   if (!workspaceId) {
     /* Signed in, past the second factor, and in no workspace. */
     c.header('set-cookie', `${HANDOFF}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`, { append: true })
-    if (body.data.nowhere) return c.json(await startNowhereSession(t.actor_id, metaOf(c)))
+    if (body.data.nowhere) return c.json(await startNowhereSession(t.actor_id, metaOf(c), 'provider'))
     return c.json(NO_WORKSPACE_YET, 403)
   }
   c.header('set-cookie', `${HANDOFF}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`, { append: true })
@@ -1740,7 +1740,7 @@ access.post('/password/reset', async (c) => {
        question is the next screen, in a session in no workspace, rather
        than "sign in". */
     if (here && (await waitingAnswer(t.actor_id))) {
-      return c.json({ ok: true, ...(await startNowhereSession(t.actor_id, metaOf(c))) })
+      return c.json({ ok: true, ...(await startNowhereSession(t.actor_id, metaOf(c), 'email_link')) })
     }
     return c.json({ ok: true })
   }

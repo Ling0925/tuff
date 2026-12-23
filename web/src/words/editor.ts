@@ -61,8 +61,13 @@ export const EDITOR = say({
   codeBlock: ['Code block', 'Bloc de code', 'Bloco de código', '代码块'],
   /* A formula in LaTeX, drawn. The a word;
      `formulaFind` is what else typed after the slash finds it. */
-  formula: ['Formula', 'Formule', 'Fórmula'],
-  formulaFind: ['math equation LaTeX', 'maths équation LaTeX', 'matemática equação fórmula LaTeX math'],
+  formula: ['Formula', 'Formule', 'Fórmula', 'Fórmula'],
+  formulaFind: [
+    'math equation LaTeX',
+    'maths équation LaTeX',
+    'matemática equação fórmula LaTeX math',
+    'matemática equação fórmula LaTeX math',
+  ],
   divider: ['Divider', 'Séparateur', 'Divisor', '分隔线'],
   table: ['Table', 'Tableau', 'Tabela', '表格'],
   link: ['Link', 'Lien', 'Link', '链接'],
@@ -88,6 +93,15 @@ export const EDITOR = say({
      Google Docs' and Asana's French. */
   comment: ['Comment', 'Commenter', 'Comentar', '评论'],
   makeTask: ['Make a task', 'Créer une tâche', 'Criar uma tarefa', '创建任务'],
+  /* A link to one paragraph or heading of a document.
+     Notion's "Copy link to block" said with the
+     block's own name; the bar's button says only what it does. */
+  copyLink: ['Copy link', 'Copier le lien', 'Copiar link'],
+  copyLineLink: ['Copy link to this line', 'Copier le lien vers cette ligne', 'Copiar link para esta linha'],
+  copyParagraphLink: ['Copy link to this paragraph', 'Copier le lien vers ce paragraphe', 'Copiar link para este parágrafo'],
+  copyHeadingLink: ['Copy link to this heading', 'Copier le lien vers ce titre', 'Copiar link para este título'],
+  lineLinkCopied: ['Link copied', 'Lien copié', 'Link copiado'],
+  lineLinkNotCopied: ['Couldn’t copy link', 'Impossible de copier le lien', 'Não foi possível copiar o link'],
   /* The chip a line became. */
   makingTask: ['Making…', 'Création…', 'Criando…', '创建中…'],
   completeTask: ['Mark complete', 'Marquer comme terminée', 'Marcar como concluída', '标记为完成'],

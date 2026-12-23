@@ -154,6 +154,16 @@ function asking<T>(pool: Sql, fn: (tx: Tx) => Promise<T>): Promise<T> {
 }
 
 /**
+ * Lets the queries after it in this transaction see task templates, or
+ * hides them again, migration 477. `task`'s
+ * own policies pass a template only to a transaction that asked, so every
+ * other read of tasks in the product never meets one.
+ */
+export async function seeTemplates(tx: Tx, on: boolean): Promise<void> {
+  await tx`select set_config('app.templates', ${on ? 'on' : ''}, true)`
+}
+
+/**
  * A transaction on behalf of an actor.
  *
  * app.actor_id is set locally in the transaction and read by the RLS policies.

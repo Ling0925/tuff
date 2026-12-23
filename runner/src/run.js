@@ -21,7 +21,6 @@ import {
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { aliasesOf, allowedKinds, gitLock, lockArgVars, pushRewrites, repoOf } from './approvals.js'
 import {
   ACP_CLIS,
@@ -41,6 +40,7 @@ import {
 } from './acp.js'
 import {
   agentOf,
+  answerOf,
   argv,
   flat,
   followUp,
@@ -53,11 +53,14 @@ import {
   RUNS_CLIS,
   sessionId,
   TOKEN_ENV,
+  TRIAL_CLIS,
+  trialOf,
+  trialToken,
   userLine,
 } from './fields.js'
 import { agyFingerprint, agyIsolation, agySettings, bothSpellings, DOT_DIRS, isolation, realAndGiven } from './mcp.js'
 import { contentKey, hold, stillHeld } from './held.js'
-import { tuffProxy, uploadRoom } from './proxy.js'
+import { runRoom, tuffProxy } from './proxy.js'
 import { PROGRAM_ENV, SOCKET_ENV } from './upload.js'
 import { checkDirs } from './settings.js'
 import { reader, TOO_OLD } from './stream.js'
@@ -101,15 +104,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * they would arrive twice. One inherited from wherever the runner was
  * started is dropped, so it names this run and no other.
  *
- * And the run's upload, when it has one (`uploadRoom`): `TUFF_UPLOAD`, the
- * script that puts a file from the disk into Tuff, and `TUFF_UPLOAD_SOCKET`,
- * the socket it goes through — the token stays in the runner.
- * Inherited ones are dropped as the run's
- * id is: they would name another run's.
+ * And the run's upload, when it has one (`runRoom`): `TUFF_UPLOAD`, the
+ * program that puts a file from the disk into Tuff through the run's
+ * socket — the token stays in the runner. An
+ * inherited one is dropped as the run's id is: it would name another
+ * run's; and so is `TUFF_UPLOAD_SOCKET`, which a runner before 0.7.1 set.
  */
 export function childEnv(env, cli, token, { preset = 'careful', more = [], allowed = [], runId, upload = null } = {}) {
   const { TUFF_TOKEN, [TOKEN_ENV]: inherited, TUFF_RUN_ID: outer, [PROGRAM_ENV]: p, [SOCKET_ENV]: s, ...kept } = env
-  const own = upload?.program && upload?.socket ? { [PROGRAM_ENV]: upload.program, [SOCKET_ENV]: upload.socket } : {}
+  const own = upload?.program ? { [PROGRAM_ENV]: upload.program } : {}
   const rest = { ...kept, ...(typeof runId === 'string' && runId ? { TUFF_RUN_ID: runId } : {}), ...own }
   /* Every CLI, git's lock on pushing unless a person approved one for
      this run (`approvals.js`). */
@@ -118,24 +121,6 @@ export function childEnv(env, cli, token, { preset = 'careful', more = [], allow
   /* Over ACP the agent's token goes down the pipe in `session/new`. */
   if (ACP_CLIS.includes(cli)) return gitLock(acpEnv(cli, rest, { preset, more }), allowed)
   return gitLock({ ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }, allowed)
-}
-
-/**
- * Where Claude Code's hook finds the guard: beside this file, or — inside
- * the Mac app's archive, which a process started by Claude Code may not
- * read — a copy in the run's own folder, mode 600.
- */
-export function guardFor(dir) {
-  const here = fileURLToPath(new URL('./guard.js', import.meta.url))
-  if (!/\.asar[/\\]/.test(here) || !dir) return here
-  /* Read-only, in the run's own folder (mode 700, outside the working
-     folder), and named to the hook, which refuses a write to it. */
-  for (const f of ['guard.js', 'approvals.js']) {
-    const to = join(dir, f)
-    writeFileSync(to, readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url))), { mode: 0o400, flag: 'wx' })
-    chmodSync(to, 0o400)
-  }
-  return join(dir, 'guard.js')
 }
 
 /* The folders holding a run's MCP config, while it runs. Each is removed
@@ -148,6 +133,14 @@ process.on('exit', () => {
 })
 
 export const PREFIX = 'tuff-runner-'
+
+/** The step a run ends with when its guard's folder changed under it (`guardTampered`). */
+export const GUARD_TAMPERED =
+  'Stopped: the guard of this run was tampered with. The folders of its guard and its upload changed while the run went, so the run was ended at once.'
+
+/* The step a run ends on when the Mac app's settings for the agent changed
+   and the runner could not wait for it to finish (`shutdown(step)`). */
+export const SETTINGS_CHANGED = 'Stopped: the agent settings changed'
 
 /** As many of a run's processes as are looked for and ended. */
 export const TREE_MOST = 1024
@@ -532,6 +525,11 @@ export const PUSH_UNLOCKED = 'push_unlocked'
 export const PUSH_UNLOCKED_SAID = (what) =>
   `Your git config pushes past the lock the runner puts on git (${what}), and this CLI has no hook to refuse a push, so the run did not start. Remove the pushInsteadOf or pushurl on that computer, or approve git.push for the run.`
 /* Why a run over ACP does not start (`acpIsolation`). */
+/* A trial run that cannot be one here: its CLI
+   has no no-change mode the runner starts, or its claim carried no token
+   of its own. Either ends before anything is read or started. */
+export const TRIAL_UNSUPPORTED = 'trial_unsupported'
+export const TRIAL_NO_TOKEN = 'trial_no_token'
 export const ACP_TUFF_SERVER = 'acp_tuff_server'
 const ACP_REFUSED = {
   clash: () =>
@@ -661,9 +659,24 @@ export function startRun({
   /* What a person's approval opens for this run, kept to the runner's own
      three kinds. Nothing else of the
      claim's reaches a lock. */
-  const allowed = allowedKinds(run.allowed)
+  /* A trial is the server's word, read here
+     and nowhere decided: it is granted nothing a person approved. */
+  const trial = trialOf(run)
+  const allowed = trial ? [] : allowedKinds(run.allowed)
   /* Grok Build, Cursor, and Antigravity when the file says `"acp"`: driven over ACP (`acp.js`). */
   const acp = isAcp(settings.cli, settings)
+  /* The token the CLI holds: a trial's own, which only reads and dies
+     with the run — never the agent's own, which stays with the runner for
+     the run's record. */
+  const runToken = trial ? trialToken(run.trial_token) : settings.token
+  if (trial && !missing) {
+    if (acp || !TRIAL_CLIS.includes(settings.cli))
+      missing = {
+        why: TRIAL_UNSUPPORTED,
+        said: `${PRODUCT[settings.cli] ?? settings.cli} has no mode that changes nothing, so it can't do a trial run`,
+      }
+    else if (!runToken) missing = { why: TRIAL_NO_TOKEN, said: 'This trial run came without a token of its own, so it did not start' }
+  }
   let iso = { ours: [], unknown: false }
   let acpMore = []
   let drive = null
@@ -740,7 +753,7 @@ export function startRun({
     } catch {}
   }
   /* Masked wherever a step or the terminal would carry them: the token, and for Antigravity its forwarder's address and secret once it listens. */
-  const secrets = [settings.token]
+  const secrets = [settings.token, ...(trial && runToken ? [runToken] : [])]
   const read = reader(settings.cli, {
     sendOutput: () => base.send_output === true,
     secrets,
@@ -763,29 +776,39 @@ export function startRun({
   let broke = null
   let spawnError = null
   try {
-    if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, settings.token)
+    if (settings.cli === 'claude' && cli && !missing) mcp = writeMcpConfig(settings.server, runToken)
   } catch (e) {
     spawnError = e
   }
-  /* The run's way to put a file from the disk into Tuff, the token kept in
-     the runner. Listening once `listen`
-     returns (a socket is bound there and then), so the CLI is not held for
-     it; a run that cannot have one goes without, and says so. */
+  /* The run's room: its sockets, where the runner itself makes the run's
+     uploads with the token kept in it — and
+     judges every call Claude Code's hook hands it — `agent-approvals.md`.
+     Listening once `listen` returns (a socket is bound there and then), so
+     the CLI is not held for it; a run that cannot have one goes without an
+     upload, and says so, and Claude Code's does not start (`prepare`).
+     Should the guard's folder change while the run goes, the run ends at
+     once (`guardTampered`). */
   let upload = null
+  let roomless = null
+  /* How its prompt names the upload: Claude Code's by the program's path, which its guard reads; another CLI's by `"$TUFF_UPLOAD"` (`prompt`). */
+  const uploadTold = () => (upload && !trial ? (settings.cli === 'claude' ? upload.program : true) : null)
+  let tamperSeen = false
   if (cli && !missing && !spawnError) {
     try {
-      upload = uploadRoom({ server: settings.server, token: settings.token, root: runRoot(), work: settings.dir, prefix: PREFIX })
-      if (process.platform === 'win32') secrets.push(upload.socket)
+      upload = runRoom({ server: settings.server, token: runToken, root: runRoot(), work: settings.dir, prefix: PREFIX })
+      if (process.platform === 'win32') secrets.push(upload.socket, upload.uploadSocket)
+      upload.onTamper(() => guardTampered())
       upload.ready.then((ok) => {
         if (!ok) log(`  ${name}: no tuff-upload for this run — its socket would not open`)
       })
     } catch (e) {
+      roomless = e
       log(`  ${name}: no tuff-upload for this run — ${e?.message ?? e}`)
     }
   }
   const resuming = Boolean(sessionId(run.session_id))
   log(
-    `Took ${name}${run.by_name ? ` (${run.reason ?? 'sent'} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
+    `Took ${name}${trial ? ', a trial run' : ''}${run.by_name ? ` (${trial ? 'tried' : (run.reason ?? 'sent')} by ${flat(run.by_name, 40)})` : ''}${resuming ? ', continuing its session' : ''}`,
   )
   /* A run whose CLI cannot start reads nothing of the machine's config
      and builds no command: it ends at once, saying why. */
@@ -842,6 +865,28 @@ export function startRun({
   }
   const args = missing ? null : prepare()
   if (pushOpen) read.steps.add('text', pushOpen)
+  /* The guard's rules for the run, given to its room, and the socket Claude
+     Code's hook asks: the run's kinds, its repository and default branch
+     (`repoOf`), the person's git aliases that are other git commands, read
+     where they are used (`aliasesOf`), and the MCP config's folder beside
+     the runner's own and the room's as folders no run writes to. */
+  function guardOf(room) {
+    const own = repoOf(settings.dir, env)
+    room.guard({
+      allowed,
+      trial,
+      defaults: [own.branch].filter(Boolean),
+      repo: own.repo,
+      aliases: aliasesOf(settings.dir, env),
+      /* Home, which `~` and `$HOME` are in a command the guard reads. */
+      home,
+      /* The person's own Claude Code folder too — its settings, plugins and the shell snapshots it sources before each command, all but its memory — and `~/.claude.json`, with the MCP servers a later session starts. */
+      guarded: [mcp?.dir, join(home, '.claude'), join(home, '.claude.json'), env.CLAUDE_CONFIG_DIR].filter(
+        (d) => typeof d === 'string' && d.startsWith('/'),
+      ),
+    })
+    return room.socket
+  }
   function prepare() {
     /* The more folders the Mac app gave, checked again now. */
     const dirs = checkDirs(settings.add_dirs, { dir: settings.dir })
@@ -849,9 +894,17 @@ export function startRun({
     /* The person's own servers that reach this Tuff, cut off for the run;
        under trusted, unless the settings file says `"isolate_mcp": false`,
        every server of theirs, since nothing asks before a tool is used. */
-    const all = settings.preset === 'trusted' && settings.isolate_mcp !== false
+    /* A trial too, under either preset: a server of theirs could post or push for it. */
+    const all = trial || (settings.preset === 'trusted' && settings.isolate_mcp !== false)
     if (acp) return prepareAcp(dirs.ok)
     if (settings.cli === 'agy') return prepareAgy(dirs.ok, all)
+    /* Claude Code's hook asks the run's room about every call, and a call
+       it cannot ask about is refused: with no room there is nothing to
+       ask, and the run does not start rather than refuse every command. */
+    if (settings.cli === 'claude' && !upload) {
+      spawnError = new Error(`no guard for this run: ${roomless?.message ?? 'its socket could not be made'}`)
+      return null
+    }
     let cut = { cut: [], clash: false, policy: undefined }
     try {
       cut = isolation(settings.cli, { dir: settings.dir, server: settings.server, env, home: env.HOME || homedir(), all })
@@ -860,7 +913,7 @@ export function startRun({
     if (cut.cut.length && !strict) log(`  Not for this run: ${cut.cut.join(', ')} — it reaches Tuff as you`)
     if (cut.clash && !all) log(`  Your own server is called ${MCP_NAME}; this run loads none of your servers`)
     return argv(settings.cli, {
-      prompt: prompt(run, settings.server),
+      prompt: prompt(run, settings.server, { upload: uploadTold() }),
       session: run.session_id,
       preset: settings.preset,
       mcpConfig: mcp?.file,
@@ -875,15 +928,9 @@ export function startRun({
       denyPaths: realAndGiven([join(home, '.config', 'tuff')]),
       /* Claude Code's hook and rules for what a person has not approved. */
       allowed,
-      guard: settings.cli === 'claude' ? guardFor(mcp?.dir) : null,
+      guard: settings.cli === 'claude' ? guardOf(upload) : null,
       lockEnv: lockArgVars(env, allowed),
-      ...(() => {
-        /* The run's own repository and its default branch, for the guard (`repoOf`). */
-        const own = settings.cli === 'claude' ? repoOf(settings.dir, env) : { repo: null, branch: null }
-        /* And the person's git aliases that are other git commands, read where they are used (`aliasesOf`). */
-        const aliases = settings.cli === 'claude' ? aliasesOf(settings.dir, env) : null
-        return { defaults: [own.branch].filter(Boolean), repo: own.repo, aliases }
-      })(),
+      trial,
     })
   }
 
@@ -1013,7 +1060,7 @@ export function startRun({
           dirs: [...new Set([...folders, ...folders.flatMap((d) => DOT_DIRS.map((s) => join(d, s))), ownDot])],
         }
         return argv('agy', {
-          prompt: prompt(run, settings.server, { mentions: false }),
+          prompt: prompt(run, settings.server, { mentions: false, upload: uploadTold() }),
           session: run.session_id,
           preset: settings.preset,
           model: agent?.model,
@@ -1087,7 +1134,14 @@ export function startRun({
       if (!spawnError && !missing && a && !stopped && !closed)
         child = spawn(cli.path, a, {
           cwd: settings.dir,
-          env: childEnv(env, settings.cli, settings.token, { preset: settings.preset, more: acpMore, allowed, runId: id, upload }),
+          env: childEnv(env, settings.cli, runToken, {
+            preset: settings.preset,
+            more: acpMore,
+            allowed,
+            runId: id,
+            /* A trial puts nothing into Tuff: no upload program in its environment. */
+            upload: trial ? null : upload,
+          }),
           stdio: [acp || input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
           detached: process.platform !== 'win32',
           shell: false,
@@ -1114,7 +1168,7 @@ export function startRun({
   if (input && child && !spawnError) {
     child.stdin.on('error', () => {})
     try {
-      write(prompt(run, settings.server))
+      write(prompt(run, settings.server, { upload: uploadTold() }))
       listening = true
     } catch (e) {
       spawnError = e
@@ -1128,6 +1182,8 @@ export function startRun({
    * comes after goes back to Tuff's queue when the run finishes.
    */
   function give(m) {
+    /* A trial takes no message: it would be spent on a run that may answer nothing. */
+    if (trial) return false
     if (!listening || exited || stopped || closed || !m || !isUuid(m.id) || written.has(m.id)) return false
     written.add(m.id)
     try {
@@ -1176,11 +1232,34 @@ export function startRun({
     }
   }
 
-  function stop(why = 'stopped') {
+  /*
+   * The room's folders changed while the run went (`runRoom`): the guard's
+   * socket removed or replaced, which is how a listener of the agent's own
+   * would come to answer the hook, or the upload program, which the judge
+   * lets run by its path. Nothing a run does needs those folders, so the
+   * run ends at once — its whole tree killed, not asked — as stopped, with
+   * a step that says why; the guard has stopped answering already, so no
+   * call after it was allowed.
+   */
+  function guardTampered() {
+    if (exited || closed || tamperSeen) return
+    tamperSeen = true
+    listening = false
+    stopped = true
+    read.steps.add('error', GUARD_TAMPERED)
+    log(`  ${name}: ${GUARD_TAMPERED}`)
+    try {
+      signal('SIGKILL')
+    } catch {}
+  }
+
+  /* `step`: a line said on the run, before its finish, of why it stopped. */
+  function stop(why = 'stopped', step) {
     if (exited || stopped || closed) return
     listening = false
     if (why === 'closed') closed = true
     else stopped = true
+    if (step && why !== 'closed') read.steps.add('text', String(step))
     if (drive) {
       /* Over ACP the turn is cancelled first, so the program can put its session away; the process is ended after a moment either way. */
       drive.cancel()
@@ -1393,7 +1472,7 @@ export function startRun({
         cli: settings.cli,
         read,
         product: PRODUCT[settings.cli],
-        prompt: prompt(run, settings.server),
+        prompt: prompt(run, settings.server, { upload: uploadTold() }),
         session: run.session_id,
         server: settings.server,
         token: settings.token,
@@ -1517,6 +1596,11 @@ export function startRun({
     if (model) body.model = model
     if (seen.tokens) body.tokens = seen.tokens
     if (seen.cost !== undefined) body.cost_usd = seen.cost
+    /* A trial's last message — what it would have done — masked and cut as untrusted text. */
+    if (trial) {
+      const answer = answerOf(seen.words, read.say.mask)
+      if (answer) body.answer = answer
+    }
 
     for (let tries = 0; tries < 4; tries++) {
       try {
@@ -1565,7 +1649,7 @@ export function startRun({
     },
     /** Whether a message handed to it now would reach the CLI. */
     get listening() {
-      return listening
+      return listening && !trial
     },
   }
 }

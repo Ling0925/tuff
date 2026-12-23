@@ -15,7 +15,8 @@ machine can read a command line, and your shell keeps it in its history.
 `--token` still works, and the runner says once where the token is better
 kept.
 
-Node 20 or later. No dependencies.
+Node 20 or later. No dependencies. On a Mac and on Linux, `/bin/sh` and
+`curl` for Claude Code's hook and the upload (every Mac has both).
 
 ## Before you start
 
@@ -101,10 +102,12 @@ when the run ends.
 A run can put a file from the disk into Tuff — a screenshot of the screen
 it changed — with `"$TUFF_UPLOAD" shot.png --task ACM-12`, for a file
 inside the run's working folder, judged by where any link on the way
-leads. The command goes through a socket the runner opens for the run in
-a folder only you can open; the runner adds the token there, passes on
-the upload and the two reads that find the task's project, nothing else,
-and gives back only what the upload needs. It closes with the run.
+leads. The command hands its words to a socket the runner opens for the
+run in a folder only you can open; the runner reads the file, checks it,
+finds the task's project and sends it with the token, and gives back only
+what the upload needs. It closes with the run. Claude Code's hook asks
+another socket, in a folder of its own that the runner watches: should
+anything change there while the run goes, the run is stopped at once.
 
 When a task gets a new comment later, the next run continues the same
 session.
@@ -173,8 +176,9 @@ Flags, or `~/.config/tuff/runner.json`. Flags win.
 **Under both, pushing, deleting a branch on the remote and merging a pull
 request are refused** until a person approves it in Tuff: the agent asks
 with `ask_approval`, and the run after Approve may do that one thing once.
-Claude Code gets a `PreToolUse` hook that reads every command and its own
-deny rules; every CLI gets git's own config through the environment
+Claude Code gets a `PreToolUse` hook that hands every command to the
+runner, which reads it, and its own deny rules; the hook lets a command
+by only on the runner's word, and a runner it cannot reach is a refusal; every CLI gets git's own config through the environment
 (`GIT_CONFIG_COUNT`, a `pushInsteadOf` to a transport that does not
 exist), so `git push` fails whichever way it is spelled. It is a guard
 against an agent talked into a step, not a sandbox: a remote with its own
@@ -573,6 +577,75 @@ If the runner says Tuff refused the token, either the token is wrong or the
 agent is not set to be reached by a runner on its page.
 
 ## Changes
+
+- **0.7.2** — A run is no longer cut off without a word when somebody
+  changes the agent's settings in the desktop app while it works. Run
+  commands without asking reaches the runner as a message and holds from
+  the next run; a new main folder lets the run in hand finish in the old
+  one, taking no new work meanwhile, for ten minutes at most; and when the
+  runner must go at once, its runs finish as stopped with the step
+  "Stopped: the agent settings changed". `drain()` and `shutdown(step)`
+  are the runner's own for this. `npx @usetuff/runner` is unchanged.
+- **0.7.1** — In the desktop app, Claude Code's hook did nothing from
+  desktop 0.1.12 (4 December 2026). The runner started the hook as
+  `ELECTRON_RUN_AS_NODE=1` and the app's own executable, which the app's
+  RunAsNode fuse keeps from running a script: it exited 64, and Claude
+  Code lets a call through when its hook fails any way but exit 2. So
+  under Claude Code in the Mac and Linux apps a run could merge a pull
+  request or delete a remote branch without approval, change Claude
+  Code's settings, hooks and git's config, and read the GitHub token;
+  only git's own lock on pushing held. `"$TUFF_UPLOAD"` failed in the app
+  the same way. `npx @usetuff/runner` was not affected. Now the runner
+  judges every hooked call itself, on its own thread, behind a socket in
+  the run's private folder, and the hook is `/bin/sh` and `curl`, with no
+  Node: it exits 0 only on the runner's allow, and 2 with the reason on
+  anything else — no curl, no socket, no answer in eight seconds, an
+  answer it cannot read — under npx too. `"$TUFF_UPLOAD"` is `/bin/sh` and
+  `curl` the same way, and the runner reads and checks the file — inside
+  the working folder by its real path, through links, no larger than the
+  ceiling — before anything reaches Tuff. On Windows both are Node from
+  npx, speaking to a named pipe. The Linux packages depend on curl.
+  After review: the guard's socket is in a folder of its own, not the
+  one `TUFF_UPLOAD` names, and the runner watches it — removed, replaced
+  or touched while the run goes, and the run is ended at once, stopped,
+  with a step that says why. Under Claude Code the upload is let by only
+  by the program's path, written out — the line the run's prompt gives,
+  its words judged as any program's — and `"$TUFF_UPLOAD"` in any
+  spelling is refused with that path in the reason: a shell can rename
+  the variable unseen (`export TUFF_""UPLOAD=gh`). The upload's folder
+  is guarded and watched as the guard's, so a program replaced there
+  ends the run. Other CLIs' prompts still name `"$TUFF_UPLOAD"`. The
+  hook compares names as a disk that ignores case reads them, so
+  `.git/conﬁg`, `.claude/ſettings.json` or `~/.config/gh/hoſts.yml` is
+  refused as the real one; guards your own `~/.claude` but for Claude
+  Code's memory, its shell snapshots among it, and `~/.claude.json`;
+  judges a link by where it leads, a link to a file not made yet
+  included; and reads what `at` and `batch` are given. On Windows the
+  hook is a Git Bash line, exit 2 on anything but an allow, not yet tried
+  there. After the fourth review the hook knows your home and follows
+  every `cd` — `~`, a bare `cd`, `cd -`, `pushd`/`popd`, a subshell,
+  `CDPATH` — and judges a written, removed or moved path from wherever
+  the line could be, by its real name (`/var` is `/private/var`) and,
+  for a glob, by the folder above it; it refuses the GitHub token's
+  files read after a `cd`, a write to `.git/commondir`, `gitdir`,
+  `config.worktree`, the alternates or a `.git` file, and anything
+  copied or moved into Claude Code's memory. After the fifth review a
+  path is followed part by part as the kernel does, a link before a
+  `..` first, and a name the line itself links is unknown; a recursive
+  reader is judged by what it really reads; and `unzip`, `tar -x`,
+  `ditto -x`, `7z`, `patch` (its diff read too), `git apply` and `git
+  am` are writes into their folder, refused in or above home's guarded
+  ones and let by in a project's.
+
+- **0.7.0** — An agent can put a file from its disk into Tuff: each run
+  gets `$TUFF_UPLOAD`, which sends a file inside the run's working folder
+  (judged by where links lead) to the run's task or project with the
+  agent's token, without the bytes passing through the model, and prints
+  the file's id. It is a socket in the run's own folder that adds the
+  token and passes on the upload and the two reads that find a task's
+  project, nothing else. Every run's prompt says the date, the hour and
+  the time zone of whoever the work is from, and a scheduled run is told
+  to leave no comment when it has nothing new to report.
 
 - **0.6.1** — The Claude Code hook reads more of what a command does, and
   refuses what it cannot read. Git config keys and `GIT_*` variables go by

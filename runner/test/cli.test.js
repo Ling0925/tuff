@@ -52,7 +52,7 @@ test('several copies on PATH: every one reported, the newest taken, a symlink to
     ],
   )
   assert.deepEqual(forHello({ claude: found, codex: null }), [
-    { name: 'claude', version: '2.1.332', path: fresh, outdated: false, others: [old] },
+    { name: 'claude', version: '2.1.332', path: fresh, outdated: false, others: [old], trial: true },
   ])
 })
 

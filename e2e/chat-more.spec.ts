@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { drawnWhole, login, openProject } from './helpers.js'
+import { choiceOptions, drawnWhole, login, openProject, pickChoice } from './helpers.js'
 
 /*
  * Who is typing, a thread reply also sent to the room, a room's
@@ -220,9 +220,8 @@ test('a webhook that creates tasks is made in the project’s settings: source, 
   await expect(section).toBeVisible()
   await section.scrollIntoViewIfNeeded()
   const name = `Errors ${Date.now() % 100000}`
-  await section.getByTestId('hook-source').selectOption('sentry')
-  const list = page.getByTestId('hook-list')
-  const listName = ((await list.locator('option').first().textContent()) ?? '').split(' · ')[0]!
+  await pickChoice(page, 'hook-source', 'sentry')
+  const listName = ((await choiceOptions(page, 'hook-list'))[0] ?? '').split(' · ')[0]!
   await page.getByTestId('hook-name').fill(name)
   await page.getByTestId('add-hook').click()
   const url = await page.getByTestId('hook-url').inputValue()

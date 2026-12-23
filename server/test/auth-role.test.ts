@@ -72,18 +72,39 @@ test('the sign-in role holds the session, token and GitHub link writes by name, 
     union all
     select c.relname || '.' || t.attname || ' ' || a.privilege_type
     from pg_class c join pg_attribute t on t.attrelid = c.oid, aclexplode(t.attacl) a
-    where c.relname = 'api_token' and a.grantee = 'tracker_auth'::regrole
+    where c.relname in ('api_token', 'refresh_session') and a.grantee = 'tracker_auth'::regrole
+      and a.privilege_type <> 'SELECT'
     order by 1`
+  /* A session's row column by column: never `key_hash`, `sign_in` or
+     `signed_in_at`, which only the definers write (476,
+     `docs/specs/new-sign-in.md`). */
+  const sessionColumns = [
+    'actor_id',
+    'created_at',
+    'device',
+    'ended_at',
+    'expires_at',
+    'family',
+    'host',
+    'id',
+    'ip',
+    'last_used_at',
+    'revoked_at',
+    'token_hash',
+    'traded_from',
+    'user_agent',
+    'workspace_id',
+  ]
   assert.deepEqual(
-    direct.map((r) => r.what),
+    direct.map((r) => r.what).sort(),
     [
       'api_token INSERT',
       'api_token.revoked_at UPDATE',
       'github_person DELETE',
       'github_person INSERT',
       'github_person UPDATE',
-      'refresh_session INSERT',
-    ],
+      ...sessionColumns.map((c) => `refresh_session.${c} INSERT`),
+    ].sort(),
   )
   const me = await makeOwner()
   const other = await makeOwner()

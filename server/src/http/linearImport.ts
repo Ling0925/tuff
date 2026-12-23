@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween } from 'fractional-indexing'
-import { withActor, type Tx } from '../db.js'
+import { seeTemplates, withActor, type Tx } from '../db.js'
 import { allow, type AuthContext } from '../auth/context.js'
 import { sealSecret } from '../github.js'
 import { LinearLater, LinearRefused, teamsOf } from '../linear.js'
@@ -669,7 +669,12 @@ linearImport.post('/import/linear/issues', async (c) => {
           update project set task_seq = task_seq + 1 where id = ${projectId} returning task_seq`
         number = seq!.task_seq
       } else {
+        /* A template holds its number too,
+           out of sight of every other read: asked with templates seen, or
+           the insert below meets the number already taken. */
+        await seeTemplates(tx, true)
         const [there] = await tx`select 1 from task where project_id = ${projectId} and number = ${number}`
+        await seeTemplates(tx, false)
         /* Without an origin, a number already here is this issue brought
            before (Linear's, Jira's). With one, and not known by it, it is a
            task somebody made in a project taken up again: the source's task
@@ -769,10 +774,13 @@ linearImport.post('/import/linear/have', async (c) => {
   const have = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const project = await itsProject(tx, it.id, body.data.project_id)
     if (!project) return null
+    /* Numbers a template holds are taken too, as the import itself asks. */
+    await seeTemplates(tx, true)
     const numbers = (
       await tx<{ number: number }[]>`
       select number from task where project_id = ${project.id} and number = any(${body.data.numbers}::int[])`
     ).map((r) => r.number)
+    await seeTemplates(tx, false)
     const origins = body.data.origins?.length
       ? (
           await tx<{ origin: string }[]>`

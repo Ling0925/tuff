@@ -34,6 +34,8 @@ import { SeenPanel, SeenRow, useSeen, type Seen } from './SeenBy.jsx'
 import { UploadInto } from '../data/upload.js'
 import { VersionHistory, nearVersions, readyVersions } from './VersionHistory.jsx'
 import { VERSION_HISTORY } from '../words/versionHistory.js'
+import { format, useAnchorFollowed } from '../data/route.js'
+import { BlockFlash, BlockLink, copyLineLink, type Flash, useArrival } from './editor/blockLink.jsx'
 
 type Full = {
   id: string
@@ -160,6 +162,19 @@ export function FileDetail({
   const [saved, setSaved] = useState<number | null>(had?.file.version ?? null)
   /* "Link copied", for a moment, beside the menu it came from. */
   const [copied, setCopied] = useState<string | null>(null)
+  /*
+   * A paragraph of it an address points at, `#…`:
+   * the document opens there, the paragraph washed for a moment. And the
+   * address a paragraph's link is made from: the document's own, as the
+   * address bar says it, whatever brought it here.
+   */
+  const { hash, arrival } = useAnchorFollowed()
+  const [flash, setFlash] = useState<Flash | null>(null)
+  const address = () =>
+    new URL(
+      format({ view: 'projects', projectId, tool: 'files', ...(file?.number ? { at: file.number } : { objectId: fileId }) }),
+      location.origin,
+    ).href
   /* Shared to the web, or not. Turned on, the
      link is copied at once: that is what turning it on is for. */
   const [sharing, setSharing] = useState(false)
@@ -247,6 +262,7 @@ export function FileDetail({
   const [history, setHistory] = useState(false)
   /* Where the words are drawn, for the PDF to copy them from. */
   const written = useRef<HTMLDivElement | null>(null)
+  useArrival(written, hash, arrival, Boolean(file && !file.url && !file.upload), setFlash)
   /* A write that did not happen has to say so. See `save`. */
   const [unsaved, setUnsaved] = useState(false)
 
@@ -614,9 +630,22 @@ export function FileDetail({
     return () => clearInterval(timer)
   }, [writing])
 
+  /* Where nothing can hover a line to offer its link, the bar over chosen
+     words offers it — to everybody who reads the document. */
+  const noHover = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
+  const lineLink = (e: Tip) => {
+    const at = e.view.domAtPos(e.state.selection.from).node
+    e.commands.setTextSelection(e.state.selection.to)
+    void copyLineLink(at, address()).then((ok) => {
+      setCopied(ok ? EDITOR.lineLinkCopied : EDITOR.lineLinkNotCopied)
+      setTimeout(() => setCopied(null), 1800)
+    })
+  }
+  const linking: OnWords = noHover && together ? { link: lineLink } : {}
   const onWords: OnWords | undefined =
     together && canWrite
       ? {
+          ...linking,
           ...(live?.write && canMakeTasks ? { task: makeTasks } : {}),
           comment: (e) => {
             const { from, to } = e.state.selection
@@ -643,7 +672,9 @@ export function FileDetail({
             })
           },
         }
-      : undefined
+      : linking.link
+        ? linking
+        : undefined
 
   const drop = useDropFiles(Boolean(file && mayChange && !file.url && !file.upload), (files) => into.current?.files?.(files))
   /* Seen by: the lists from the read, and this person's own mark, sent
@@ -874,7 +905,7 @@ export function FileDetail({
                         onClick={() => {
                           close()
                           void navigator.clipboard
-                            .writeText(location.href)
+                            .writeText(location.href.split('#')[0]!)
                             .then(() => setCopied(W.linkCopied))
                             .catch(() => setCopied(W.couldNotCopy))
                             .finally(() => setTimeout(() => setCopied(null), 1800))
@@ -1243,7 +1274,9 @@ export function FileDetail({
 
               {!file.url && !file.upload && (
                 <div
-                  className="mt-2"
+                  /* Its own stack, so the wash behind a paragraph arrived
+                     at is drawn under the words and over the page. */
+                  className="relative isolate mt-2"
                   ref={written}
                   data-together={together || undefined}
                   onClick={(e) => {
@@ -1252,6 +1285,10 @@ export function FileDetail({
                     pressedWords(e.target)
                   }}
                 >
+                  {/* A paragraph's link under the hand, and the wash on the one
+                      an address opened at. */}
+                  <BlockFlash flash={flash} onDone={() => setFlash(null)} />
+                  <BlockLink body={written} address={address} />
                   {/* A thread's words inside a chip open its card, not the task. */}
                   <ThreadPress.Provider value={pressedWords}>
                     {/* The same size and ink a task's description has: the words
@@ -1282,6 +1319,7 @@ export function FileDetail({
                         // Every edit is already on its way; leaving says write it now.
                         onSettle={() => session?.settle()}
                         room
+                        anchors
                         {...(onWords ? { onWords } : {})}
                       />
                     ) : (
@@ -1311,6 +1349,7 @@ export function FileDetail({
                         // version per character is a history nobody can read.
                         onSettle={(next) => void save(next)}
                         room
+                        anchors
                       />
                     )}
                   </ThreadPress.Provider>

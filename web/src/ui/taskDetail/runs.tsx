@@ -81,6 +81,10 @@ export function failedSaid(r: Run): string | null {
   if (code === 'cli_not_signed_in') return R.notSignedIn
   if (code === 'folder_held') return R.folderHeld
   if (code === 'push_unlocked') return R.pushUnlocked
+  /* A trial. */
+  if (code === 'trial_gave_way') return SCHEDULE.trialGaveWay
+  if (code === 'trial_unsupported') return SCHEDULE.trialUnsupported
+  if (code === 'trial_no_token') return SCHEDULE.trialNoToken
   return code
 }
 
@@ -101,6 +105,8 @@ export function stateSaid(r: Run, now: number): string {
       if (r.error_code === 'missed') return SCHEDULE.missed
       return [R.failed, failedSaid(r)].filter(Boolean).join(' · ')
     default:
+      /* A trial a real run took the place of. */
+      if (r.error_code === 'trial_gave_way') return SCHEDULE.trialGaveWay
       return r.stopped_by_name ? R.stoppedBy(r.stopped_by_name) : R.stopped
   }
 }
@@ -130,6 +136,8 @@ export function reasonSaid(r: Run): string {
   if (r.via === 'hooks') return r.machine ? R.inTerminalOn(r.machine) : R.inTerminal
   const by = r.by_name ?? '—'
   /* Woken by the task's time, or by somebody's Run now. */
+  /* A trial, which changes nothing. */
+  if (r.trial) return SCHEDULE.tryRunBy(by)
   if (r.run_now) return SCHEDULE.runNowBy(by)
   if (r.scheduled_for) return SCHEDULE.scheduledBy(by)
   /* Queued by Continue after a pause. */
@@ -139,10 +147,11 @@ export function reasonSaid(r: Run): string {
 
 /** Whether the reader may pause it now: a runner's run at work on a task, not being stopped. */
 export const pausable = (r: Run) =>
-  r.can_stop === true && r.via !== 'hooks' && r.object_type === 'task' && r.state === 'running' && !r.stop_asked && !r.paused
+  /* A trial is stopped, never paused. */
+  !r.trial && r.can_stop === true && r.via !== 'hooks' && r.object_type === 'task' && r.state === 'running' && !r.stop_asked && !r.paused
 
 /** A paused run, and the reader may let it continue or stop it. */
-export const continuable = (r: Run) => Boolean(r.paused) && r.can_stop === true
+export const continuable = (r: Run) => Boolean(r.paused) && r.can_stop === true && !r.trial
 
 /** What a block can press: Pause, Continue, Stop — each false when the server would not. */
 export type RunActs = {
@@ -505,6 +514,7 @@ function RunPanel({ run, acts }: { run: Run; acts: RunActs }) {
             </>
           )
         )}
+        {run.trial && run.answer && <WouldDo answer={run.answer} />}
         <Hairline inset={16} />
         <button
           type="button"
@@ -536,6 +546,27 @@ function RunPanel({ run, acts }: { run: Run; acts: RunActs }) {
         </p>
       )}
     </div>
+  )
+}
+
+/**
+ * A trial's last message: what the agent would have done.
+ * The model's own words, so text and nothing
+ * else — never Markdown, a link or a mention drawn from it — in a well that
+ * scrolls past twenty lines rather than pushing the task down.
+ */
+export function WouldDo({ answer }: { answer: string }) {
+  return (
+    <>
+      <Hairline inset={16} />
+      <div data-run-would-do className="flex flex-col gap-1 px-4 py-3">
+        <span className="text-sm font-medium text-ink-3">{SCHEDULE.wouldDo}</span>
+        <p data-run-answer className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-base text-ink-2">
+          {answer}
+        </p>
+        <span className="text-xs text-ink-3">{SCHEDULE.wouldDoSeen}</span>
+      </div>
+    </>
   )
 }
 
