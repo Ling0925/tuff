@@ -45,6 +45,9 @@ export const RUNS: Words<typeof en.RUNS> = {
   unaskedTool: 'CLI가 묻지 않고 도구를 사용해서 실행을 중지했어요',
   otherMcp: 'CLI가 다른 MCP 서버에 연결해서 실행을 중지했어요',
   needsTrusted: 'Grok Build는 “묻지 않고 명령 실행”이 켜져 있어야 실행돼요. 이 에이전트가 실행되는 컴퓨터에서 켜세요.',
+  /* Antigravity under careful asked for a permission nobody can answer during a run. */
+  agyDenied:
+    'Antigravity가 실행 중에 아무도 답할 수 없는 권한을 요청해서 실행이 끝났어요. 이 에이전트에 “묻지 않고 명령 실행”을 켜거나 Antigravity 설정에서 허용하세요',
   autoAllowed: 'CLI가 묻지 않고 도구를 사용하도록 설정되어 있어서 실행을 시작하지 않았어요',
   escapedRun: 'CLI가 실행 밖에서 작업을 시작하려고 해서 실행을 중지했어요',
   notSignedIn: '그 컴퓨터에서 CLI에 로그인되어 있지 않아요',
